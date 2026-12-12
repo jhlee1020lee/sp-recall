@@ -10,3 +10,4 @@
 !/docs/.nojekyll
 !/tests/
 !/tests/*.cjs
+!/docs/LICENSES.txt
