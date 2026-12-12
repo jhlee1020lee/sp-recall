@@ -11,3 +11,5 @@
 !/tests/
 !/tests/*.cjs
 !/docs/LICENSES.txt
+!/docs/practice.json
+!/docs/practice.pdf
