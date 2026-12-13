@@ -1168,6 +1168,39 @@ p.alert:empty {
 #toast {
   pointer-events: none;
 }
+#toast .unmark {
+  pointer-events: auto;
+  color: white;
+  background: transparent;
+  text-decoration: underline;
+  padding: 6px 8px;
+  margin-left: 6px;
+}
+.known-next, .unmark {
+  border: 1px solid #96d1c2;
+  color: #11634f;
+  background: #edf9f5;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-weight: 650;
+}
+.known-next:hover, .unmark:hover { background: #dcf2eb }
+.sheet .known-hint {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 9px 0 0;
+}
+.rows article .unmark {
+  display: block;
+  margin-top: 8px;
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.known-link { margin-top: 8px }
+@media (max-width: 520px) {
+  .sheet .known-next { width: 100% }
+  .sheet .known-hint { text-align: center; font-size: 13px }
+}
 #idText {
   min-width: 0;
 }

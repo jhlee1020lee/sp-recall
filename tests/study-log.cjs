@@ -30,6 +30,21 @@ const attempt = (id, t, result, extra = {}) => ({
 const pin = (id, t, value) => ({ type: 'pin', id, t, value })
 const log = (deck, rows) => studyLog({ deck, rows, names, now })
 
+test('정답 처리와 취소는 기존 오답과 선택 기록을 보존하고 풀이 수를 늘리지 않는다', () => {
+  const rows = [
+    attempt('Q1', 1, '오답'),
+    { id: 'Q1', t: 2, type: 'retry', value: true },
+    { id: 'Q1', t: 3, type: 'known', value: true },
+  ]
+  const marked = log([question], rows)
+  assert.match(marked, /직접 풀이 1회 \(정답 0, 부분 정답 0, 오답 1\)/)
+  assert.match(marked, /직접 고른 다시 풀기　없음/)
+  assert.match(marked, /마지막 풀이가 오답인 문제　없음/)
+  const undone = log([question], [...rows, { id: 'Q1', t: 4, type: 'known', value: false }])
+  assert.match(undone, /직접 고른 다시 풀기　Q1/)
+  assert.match(undone, /마지막 풀이가 오답인 문제　Q1/)
+})
+
 test('재풀이와 해설 열람을 나누고 문항마다 한 번만 정답과 출처를 싣는다', () => {
   const rows = [
     attempt('Q1', 3000, '정답', { method: 'choice', answer: 'two' }),

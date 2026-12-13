@@ -139,7 +139,7 @@ async function auth(p, val) {
 async function settled(p, tag) {
   try {
     await p.evaluate(async () => {
-      window.testStore = await import('./store.js?v=9')
+      window.testStore = await import('./store.js?v=10')
     })
     await p.waitForFunction(
       (t) => {
@@ -286,6 +286,26 @@ async function shot(p, id) {
   console.log(
     'PASS chosen correct answer synced to desktop and cleared on phone by another correct attempt, star intact',
   )
+  const marked = 'pin,오답,정답,retry,정답,known'
+  await go(phone, 'one:TEST-1')
+  await go(phone, 'known-next:TEST-1')
+  await settled(phone, marked)
+  await go(desktop, 'account')
+  await go(desktop, 'sync')
+  await settled(desktop, marked)
+  await go(desktop, 'close')
+  await go(desktop, 'home')
+  assert.equal(await desktop.locator('[data-go="exam:round"]').count(), 0)
+  await go(desktop, 'known')
+  await go(desktop, 'unmark:TEST-1')
+  await settled(desktop, marked + ',known')
+  await go(phone, 'account')
+  await go(phone, 'sync')
+  await settled(phone, marked + ',known')
+  await go(phone, 'close')
+  await go(phone, 'home')
+  assert.equal(await phone.locator('[data-go="exam:round"]').count(), 1)
+  console.log('PASS mark as correct on phone, exclude on PC, undo on PC, reinclude on phone')
   await go(phone, 'home')
   await go(phone, 'account')
   await shot(phone, 'phone-linked')

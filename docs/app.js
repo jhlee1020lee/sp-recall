@@ -5,7 +5,7 @@ import {
   balanced,
   shuffle,
 } from './exam-mix.js?v=1'
-import { studyLog, retrySelection } from './study-log.js?v=3'
+import { studyLog, retrySelection } from './study-log.js?v=4'
 import {
   requestGrade,
   validGrade,
@@ -26,7 +26,7 @@ import {
   saveRun,
   readRun,
   bindAlias,
-} from './store.js?v=9'
+} from './store.js?v=10'
 const $ = (s) => document.querySelector(s),
   m = $('main'),
   pop = $('dialog')
@@ -291,6 +291,7 @@ function update() {
     const a = view[r.id]
     if (!a || r.type === 'profile') continue
     if (r.type === 'pin') a.saved = r.value
+    else if (r.type === 'known') a.known = r.value
     else if (marks.includes(r.result)) {
       a.history.push(r)
       if (r.result !== '해설' || !a.answered) a.status = r.result
@@ -312,7 +313,8 @@ function update() {
   }
   const retry = retrySelection(items)
   for (const [id, a] of Object.entries(view)) {
-    a.retry = retry.has(id)
+    if (a.known) a.status = '정답'
+    a.retry = !a.known && retry.has(id)
     a.unresolved = !!a.status && a.status !== '정답'
     a.need = a.retry || a.unresolved
     a.solved = a.status === '정답'
@@ -320,6 +322,10 @@ function update() {
   }
 }
 const stat = (q) => view[q.id]
+const available = (q) => !stat(q).known
+const examPool = () => deck.filter((q) => eligible(q) && available(q))
+const lectureCount = (items) => new Set(items.map((q) => q.n)).size
+const undoKnown = (q) => btn('unmark:' + q.id, '정답 처리 취소', 'unmark')
 const miss = () =>
   deck
     .filter((q) => stat(q).need)
@@ -333,9 +339,10 @@ const badge = (q) =>
   '<span class="badge s' +
   marks.indexOf(stat(q).status) +
   '">' +
-  (stat(q).solved && stat(q).ever ? '해결' : label(stat(q).status)) +
+  (stat(q).known ? '정답 처리' : stat(q).solved && stat(q).ever ? '해결' : label(stat(q).status)) +
   '</span>'
 function retryButton(q) {
+  if (!available(q)) return undoKnown(q)
   const on = stat(q).retry
   return (
     '<button type="button" class="retry" data-go="retry:' +
@@ -379,7 +386,10 @@ function resume() {
     if (data?.ids?.every((i) => by[i]) && data.pos < data.ids.length) {
       const opts = data.originView?.filter
       if (opts?.part && !partitions().includes(opts.part)) delete opts.part
-      return data
+      const pos = data.ids.findIndex((id, i) => i >= data.pos && available(by[id]))
+      if (pos < 0) return
+      if (pos === data.pos) return data
+      return { ...data, pos, choice: null, phase: 'ask', draft: '', memo: '' }
     }
   } catch {}
 }
@@ -415,11 +425,13 @@ function inPart(q, key) {
 function priority(q) {
   return stat(q).solved ? 2 : stat(q).need ? 0 : 1
 }
+const quickPool = () => deck.filter((q) => q.opts && !q.extension && available(q))
 function onePerLecture() {
+  const questions = quickPool()
   return names
     .map((_, i) => {
       const pool = shuffle(
-        deck.filter((q) => q.opts && q.n === i + 13 && !q.extension),
+        questions.filter((q) => q.n === i + 13),
       )
       return pool.sort(
         (a, b) =>
@@ -433,6 +445,7 @@ function drills() {
   const paired = variants()
   const added = deck.filter((q) => q.added)
   const chosen = paired.length ? paired : added
+  const quickSize = lectureCount(quickPool())
   const steps = years
     .map((y) => {
       const group = deck.filter((q) => q.exam === y)
@@ -458,17 +471,21 @@ function drills() {
       ? '이전에 놓친 문제의 조건을 바꿨어요. 기존 문제와 따로 채점해요.'
       : '기출과 외부 시험의 조건을 바꿔 연습하고, 강의에서 놓치기 쉬운 부분을 확인해요.') +
     '</p><div class="buttons">' +
-    btn(
-      'target',
-      done(chosen) === chosen.length
-        ? '다시 도전하기 →'
-        : '남은 ' + (chosen.length - done(chosen)) + '개 풀기 →',
-      'primary',
-    ) +
+    (chosen.some(available)
+      ? btn(
+          'target',
+          done(chosen) === chosen.length
+            ? '다시 도전하기 →'
+            : '남은 ' + (chosen.length - done(chosen)) + '개 풀기 →',
+          'primary',
+        )
+      : btn('known', '정답 처리 관리', 'link')) +
     (paired.length ? btn('part:약점 변형', '목록', 'link') : '') +
     '</div></div>' +
     '<div><strong>강의별 한 문제</strong><span>객관식</span><p>각 강의에서 복습할 문제와 아직 풀지 않은 문제를 먼저 골라요.</p><div class="buttons">' +
-    btn('quick', '객관식 9개 풀기', 'white') +
+    (quickSize
+      ? btn('quick', '객관식 ' + quickSize + '개 풀기', 'white')
+      : '출제할 문제가 없어요.') +
     '</div>' +
     '</div></div>' +
     '<div class="papers"><b>' +
@@ -480,9 +497,13 @@ function drills() {
 }
 const seen = (q) => stat(q).history.length
 function examHero() {
-  const pool = deck.filter(eligible)
-  if (!pool.length) return ''
-  const size = new Set(pool.map((q) => q.n)).size
+  const total = deck.filter(eligible)
+  if (!total.length) return ''
+  const pool = total.filter(available)
+  const size = lectureCount(pool)
+  if (!size)
+    return '<section class="hero"><div><h2>실전 문제를 모두 정답 처리했어요.</h2>' +
+      btn('known', '정답 처리 관리', 'white') + '</div></section>'
   const types = mixKinds
     .map((kind) => {
       const total = count(pool, (q) => q.kind === kind)
@@ -491,9 +512,10 @@ function examHero() {
     .join('')
   return (
     '<section class="hero"><div><span class="eyebrow">직접 풀이 ' +
-    count(pool, (q) => stat(q).answered) +
+    count(total, (q) => stat(q).answered) +
     ' / ' +
-    pool.length +
+    total.length +
+    (pool.length < total.length ? '　/　정답 처리 ' + (total.length - pool.length) + '개 제외' : '') +
     '</span>' +
     '<h2>전 범위 실전 랜덤</h2><div class="mix-types">' +
     types +
@@ -507,6 +529,7 @@ function examHero() {
 }
 function home() {
   const wrong = miss(),
+    known = count(deck, (q) => stat(q).known),
     chosenCount = count(wrong, (q) => stat(q).retry),
     cleared = done(deck),
     c = resume()
@@ -557,6 +580,7 @@ function home() {
     ' / ' +
     deck.length +
     '</span></div>' +
+    (known ? btn('known', '정답 처리 ' + known + '개 관리 ›', 'link known-link') : '') +
     '<section class="export-line"><div><b>ChatGPT로 복습하기</b><p>이 기기에 모인 답안, 채점 결과, 재풀이 기록과 메모를 한 파일로 받아요.</p></div>' +
     logButton() +
     '</section>' +
@@ -660,6 +684,7 @@ function list() {
       ]
     : ['미풀이', '복습 필요', '다시 풀어보기', '정답', '보관함']
   if (notes && !f.status) f.status = '복습 필요'
+  sub.push('정답 처리')
   const ar = notes ? [...miss(), ...deck.filter((q) => !stat(q).need)] : deck
   activeReview = ar.filter((q) => {
     const a = stat(q)
@@ -678,8 +703,9 @@ function list() {
           미해결: a.unresolved,
           '다시 풀어보기': a.retry,
           '복습 필요': a.need,
-          해결: a.solved && a.ever,
-          '전체 기록': a.ever || a.history.length,
+          해결: !a.known && a.solved && a.ever,
+          '정답 처리': !!a.known,
+          '전체 기록': a.known || a.ever || a.history.length,
           보관함: a.saved,
         }[f.status] ??
           label(a.status) === f.status))
@@ -702,6 +728,7 @@ function list() {
               : f.part === '18강 연결'
                 ? '17강 소켓에서 18강 HTTP로 이어지는 두 문제입니다.'
                 : ''
+  const remaining = activeReview.filter(available).length
   m.innerHTML =
     '<div class="section top"><div><small>SP RECALL　/　' +
     (notes ? 'REVIEW' : card ? 'FLASHCARDS' : 'LIBRARY') +
@@ -711,12 +738,12 @@ function list() {
     activeReview.length +
     '</em></h1></div><div class="buttons">' +
     (notes ? logButton() : '') +
-    (activeReview.length
+    (remaining
       ? (f.part === mixName
           ? btn('exam:filtered', '강의별 균등 랜덤', 'white')
           : btn(
               'mix',
-              '랜덤 ' + Math.min(5, activeReview.length) + '개',
+              '랜덤 ' + Math.min(5, remaining) + '개',
               'white',
             )) + btn('all', '순서대로 풀기 →', 'primary')
       : '') +
@@ -738,6 +765,9 @@ function list() {
         '</div>'
       : '') +
     (partNote ? '<p class="caption">' + partNote + '</p>' : '') +
+    (activeReview.length > remaining
+      ? '<p class="caption">정답 처리한 문제는 출제하지 않아요. 취소하면 다시 나와요.</p>'
+      : '') +
     '<div class="filters">' +
     (card ? '' : select('part', '전체 묶음', partitions())) +
     select(
@@ -775,6 +805,7 @@ function list() {
           (q.added ? '<span class="fresh-tag">보강</span>' : '') +
           '</small>' +
           play(q, esc(q.title)) +
+          (stat(q).known ? undoKnown(q) : '') +
           (notes && stat(q).retry ? retryButton(q) : '') +
           (notes && (stat(q).last?.memo || q.note)
             ? '<p>' + esc(stat(q).last?.memo || q.note) + '</p>'
@@ -865,8 +896,8 @@ function history(q) {
           explanationText(q.why) +
           '</p></details>') +
       '<div class="buttons history-tools">' +
-      btn('one:' + q.id, '지금 풀기', 'primary') +
-      (a.history.length || a.retry ? retryButton(q) : '') +
+      (a.known ? undoKnown(q) : btn('one:' + q.id, '지금 풀기', 'primary')) +
+      (!a.known && (a.history.length || a.retry) ? retryButton(q) : '') +
       '</div>' +
       (q.anchor || q.challenge
         ? btn(
@@ -893,7 +924,11 @@ function storeRun() {
   )
 }
 function start(items, i = 0, prev = [], restored = null) {
-  if (!items.length) return toast('선택한 항목이 없습니다.')
+  items = items.filter((q, index) => index < i || available(q))
+  if (i >= items.length) {
+    if (route === 'play') return endRound()
+    return toast('출제할 문제가 없어요.')
+  }
   if (restored) originView = restored.originView
   else if (['bank', 'notes', 'cards', 'home'].includes(route))
     originView = { route, filter: { ...filter }, scroll: scrollY }
@@ -1277,7 +1312,8 @@ function exercise() {
           canGrade ? 'white' : 'primary',
         ) +
         (!cards(q) ? btn('reveal', '모르겠어요', 'white') : '') +
-        '</div>'
+        btn('known-next:' + q.id, '정답 처리하고 넘기기 →', 'known-next') +
+        '</div><p class="known-hint">정답 처리하면 다시 나오지 않아요.</p>'
       : '<div class="feedback" id="feedback"><h3>' +
         (answered
           ? label(r.result)
@@ -1388,21 +1424,57 @@ async function grade(result, ai) {
     busy = false
   }
 }
+function endRound() {
+  savedRun = null
+  go('end')
+  return saveRun(state.runKey, null)
+}
+function advance() {
+  if (pos + 1 < queue.length) return start(queue, pos + 1, round)
+  return endRound()
+}
+async function markKnown(q, value) {
+  if (!!stat(q).known === value) return
+  busy = true
+  try {
+    await save({ type: 'known', id: q.id, value })
+    update()
+    if (value) {
+      round.push({ id: q.id, result: '정답', known: true })
+      await advance()
+      toast(q.id + ' 정답 처리 완료')
+      $('#toast').insertAdjacentHTML('beforeend', undoKnown(q))
+    } else {
+      if (pop.open) pop.close()
+      if (route === 'end') finish()
+      else if (route !== 'play') render()
+      toast('정답 처리를 취소했어요. 다음 연습부터 다시 나와요.')
+    }
+  } catch {
+    toast('변경을 저장하지 못했어요. 저장 공간을 확인하세요.')
+  } finally {
+    busy = false
+  }
+}
 function finish() {
-  const bad = round.filter((x) => x.result !== '정답')
+  const counted = round.filter((r) => !r.known || stat(by[r.id]).known)
+  const bad = counted.filter((x) => x.result !== '정답' && available(by[x.id]))
+  const manual = count(counted, (r) => r.known)
+  const nextSize = lectureCount(examPool())
   m.innerHTML =
     '<section class="sheet"><small>SESSION REPORT</small><h1>이번 연습을 마쳤어요.</h1><p>' +
     marks
-      .map((x) => label(x) + ' ' + count(round, (r) => r.result === x))
+      .map((x) => label(x) + ' ' + count(counted, (r) => r.result === x))
       .join('　') +
+    (manual ? ' (직접 풀이 없이 정답 처리 ' + manual + '개 포함)' : '') +
     '</p><div class="buttons">' +
     (bad.length
       ? btn('again', '다시 풀기 ' + bad.length + '개', 'primary')
       : '') +
-    (queue.length === names.length &&
+    (nextSize && queue.length >= nextSize &&
     queue.every(eligible) &&
-    new Set(queue.map((q) => q.n)).size === names.length
-      ? btn('exam:round', '다음 9문제 →', 'primary')
+    lectureCount(queue) === queue.length
+      ? btn('exam:round', '다음 ' + nextSize + '문제 →', 'primary')
       : '') +
     btn('notes', '오답노트', 'white') +
     logButton() +
@@ -1415,7 +1487,7 @@ function finish() {
         (r) =>
           '<article><div>' +
           play(by[r.id], esc(by[r.id].title)) +
-          retryButton(by[r.id]) +
+          (r.known && available(by[r.id]) ? '<small>정답 처리 취소됨</small>' : retryButton(by[r.id])) +
           '</div>' +
           badge(by[r.id]) +
           btn('history:' + r.id, '기록', 'link') +
@@ -1490,7 +1562,7 @@ const logButton = () =>
   btn('studylog', '공부 기록 다운로드 ↓', 'white studylog')
 function exportLog(catalog = deck) {
   const rows = withReviews(all()).filter((r) =>
-    ['pin', 'attempt', 'retry'].includes(r.type),
+    ['pin', 'attempt', 'retry', 'known'].includes(r.type),
   )
   if (!rows.length)
     return toast(
@@ -1546,6 +1618,10 @@ async function handle(act, button) {
   }
   if (a === 'recheck') return recheck(id, button)
   if (a === 'studylog') return exportLog()
+  if (a === 'known') return go('bank', { status: '정답 처리' })
+  if (a === 'unmark' && q) return markKnown(q, false)
+  if (a === 'known-next' && q === cur && route === 'play' && phase === 'ask')
+    return markKnown(q, true)
   if (a === 'alias') return aliasForm()
   if (a === 'later') {
     localStorage['sp-skipped'] = '1'
@@ -1662,7 +1738,7 @@ async function handle(act, button) {
   if (a === 'mode')
     return id === '플래시카드' ? go('cards') : go('bank', { kind: id })
   if (a === 'unit') return go('bank', { unit: id + '강' })
-  if (a === 'one') return start([q])
+  if (a === 'one') return available(q) ? start([q]) : history(q)
   if (a === 'resume') {
     const d = resume()
     if (d)
@@ -1675,20 +1751,21 @@ async function handle(act, button) {
   }
   if (a === 'exam') {
     const candidates = id === 'filtered' ? activeReview : deck
-    return start(balanced(candidates.filter(eligible), seen, id === 'round'))
+    return start(balanced(candidates.filter((q) => eligible(q) && available(q)), seen, id === 'round'))
   }
   if (a === 'review') return start(miss())
   if (a === 'quick') return start(onePerLecture())
   if (a === 'part') return go('bank', { part: id })
   if (a === 'target') {
-    const candidates = variants()
+    const paired = variants()
+    const candidates = (paired.length ? paired : deck.filter((q) => q.added)).filter(available)
     const pending = candidates
       .filter((q) => !stat(q).solved)
       .sort((a, b) => priority(a) - priority(b))
     return start(pending.length ? pending : candidates)
   }
   if (a === 'all') return start(activeReview)
-  if (a === 'mix') return start(shuffle(activeReview).slice(0, 5))
+  if (a === 'mix') return start(shuffle(activeReview.filter(available)).slice(0, 5))
   if (a === 'again')
     return start(round.filter((x) => x.result !== '정답').map((r) => by[r.id]))
   if (route !== 'play') return
@@ -1721,10 +1798,7 @@ async function handle(act, button) {
     }
   } else if (a === 'grade' && phase === 'self' && marks.includes(id))
     return grade(id)
-  else if (a === 'next' && phase === 'graded') {
-    if (pos + 1 < queue.length) return start(queue, pos + 1, round)
-    go('end')
-  }
+  else if (a === 'next' && phase === 'graded') return advance()
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-go]')

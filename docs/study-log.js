@@ -75,6 +75,8 @@ function collect(deck, rows) {
     if (!text(r?.id)) continue
     if (r.type === 'pin' && typeof r.value === 'boolean') {
       item(r.id).pinned = r.value
+    } else if (r.type === 'known' && typeof r.value === 'boolean') {
+      item(r.id).known = r.value
     } else if (r.type === 'retry' && typeof r.value === 'boolean') {
       item(r.id).retry = retry.has(r.id)
     } else if (r.type === 'attempt' && results.includes(r.result)) {
@@ -163,10 +165,14 @@ function activity(lines, i) {
     total +
       lastGrade +
       (i.pinned ? ' / 북마크 중' : '') +
-      (i.retry ? ' / 다시 풀기 예정' : ''),
+      (i.known ? ' / 정답 처리로 출제 제외' : i.retry ? ' / 다시 풀기 예정' : ''),
   )
   let count = 0
   for (const r of events) {
+    if (r.type === 'known') {
+      lines.push('', time(r.t) + (r.value ? ' / 직접 풀이 없이 정답 처리' : ' / 정답 처리 취소'))
+      continue
+    }
     if (r.type === 'retry') {
       lines.push(
         '',
@@ -255,7 +261,7 @@ export function studyLog({
   const questions = items.filter((i) => !isCard(i.q) && i.attempts.length)
   const ids = (list) => list.map((i) => inline(i.id)).join(', ') || '없음'
   const finalItems = (grade) =>
-    questions.filter((i) => i.attempts.at(-1).result === grade)
+    questions.filter((i) => !i.known && i.attempts.at(-1).result === grade)
   const cleared = finalItems('정답').filter((i) =>
     i.attempts.some((a) => a.result !== '정답'),
   )
@@ -277,20 +283,21 @@ export function studyLog({
     '',
     '## 복습할 문제 번호',
     '',
+    '- 직접 풀이 없이 정답 처리한 항목 (복습 제외)　' + ids(items.filter((i) => i.known)),
     '- 마지막 풀이가 오답인 문제　' + ids(finalItems('오답')),
     '- 마지막 풀이가 부분 정답인 문제　' + ids(finalItems('부분')),
     '- 재풀이로 맞힌 문제　' + ids(cleared),
-    '- 해설만 본 항목　' + ids(only),
+    '- 해설만 본 항목　' + ids(only.filter((i) => !i.known)),
     '- 다시 볼 카드　' +
       ids(
         items.filter(
           (i) =>
-            isCard(i.q) &&
+            isCard(i.q) && !i.known &&
             i.attempts.length &&
             i.attempts.at(-1).result !== '정답',
         ),
       ),
-    '- 직접 고른 다시 풀기　' + ids(items.filter((i) => i.retry)),
+    '- 직접 고른 다시 풀기　' + ids(items.filter((i) => i.retry && !i.known)),
     '- 북마크　' + ids(pins),
     '',
     '## ChatGPT와 복습할 때',
