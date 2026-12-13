@@ -22,11 +22,11 @@ export function all() {
 export async function asset(id) {
   if (!/^[a-z]+\d*$/.test(id)) throw Error('asset')
   if (!state.personal && id === 'notes') {
-    const r = await fetch('practice.pdf?v=3')
+    const r = await fetch('practice.pdf?v=4')
     if (!r.ok) throw Error('fetch')
     return r.arrayBuffer()
   }
-  const response = await fetch(id + '.bin?v=3', { cache: 'no-cache' })
+  const response = await fetch(id + '.bin?v=4', { cache: 'no-cache' })
   if (!response.ok) throw Error('fetch')
   return open(id, new Uint8Array(await response.arrayBuffer()))
 }
@@ -232,7 +232,7 @@ export async function unlock(secret, signup = false) {
     const exists = logs.size > 0 || (await lookup())
     if (exists && signup) throw Error('taken')
     if (!exists && !signup) throw Error('unknown')
-    const res = await fetch('practice.json?v=3', { cache: 'no-cache' })
+    const res = await fetch('practice.json?v=4', { cache: 'no-cache' })
     if (!res.ok) throw Error('fetch')
     deck = await res.json()
     if (!logs.has(profile)) await createProfile()

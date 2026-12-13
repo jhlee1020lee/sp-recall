@@ -10,7 +10,7 @@ import {
   saveRun,
   readRun,
   bindLocalAlias,
-} from './store.js?v=3'
+} from './store.js?v=4'
 const $ = (s) => document.querySelector(s),
   m = $('main'),
   pop = $('dialog')
@@ -90,7 +90,7 @@ function welcome(signup = false, value = '', reason = '') {
   const warn =
     '아이디만으로 로그인해요. 다른 사람도 아이디를 알면 기록을 보고 바꿀 수 있어요. 실명 대신 추측하기 어려운 아이디를 쓰세요.'
   m.innerHTML =
-    '<section class="gate"><div class="splash"><img src="terminal.svg" alt=""><div class="kicker">SYSTEM PROGRAMMING</div><h2>한 문제씩 풀고,<br>틀린 문제는 한곳에서.</h2><p>13~17강　/　124개 학습 항목</p></div>' +
+    '<section class="gate"><div class="splash"><img src="terminal.svg" alt=""><div class="kicker">SYSTEM PROGRAMMING</div><h2>한 문제씩 풀고,<br>틀린 문제는 한곳에서.</h2><p>13~17강　/　172개 학습 항목</p></div>' +
     '<div class="auth"><div class="auth-tabs">' +
     btn('signin', '로그인', !signup ? 'here' : '') +
     btn('signup', '회원가입', signup ? 'here' : '') +
@@ -99,7 +99,7 @@ function welcome(signup = false, value = '', reason = '') {
     title +
     '</h1><p>' +
     (signup
-      ? '아이디만 정하면 연습 문제 124개를 풀 수 있어요. 기존 기출 원문과 오답은 개인 링크로 열어 주세요.'
+      ? '아이디만 정하면 연습 문제 172개를 풀 수 있어요. 기존 기출 원문과 오답은 개인 링크로 열어 주세요.'
       : '한글 아이디나 기존 개인 아이디로 이어서 공부하세요.') +
     '</p>' +
     '<form><label for="idText">아이디</label><div class="inputwrap"><input id="idText" name="studyID" type="text" aria-label="아이디" placeholder="한글, 영문, 숫자 사용 가능" maxlength="128" required autocomplete="off" autocapitalize="none" spellcheck="false" value="' +
@@ -302,6 +302,88 @@ function resume() {
       return data
   } catch {}
 }
+const years = ['2025-2', '2025-1', '2024-2']
+const variants = () => deck.filter((q) => q.anchor)
+const partitions = () => [
+  '보강 문제',
+  ...(state.personal ? ['약점 변형'] : []),
+  '기출 연결',
+  ...years,
+  '외부 심화',
+  '18강 연결',
+]
+function inPart(q, key) {
+  if (!key) return true
+  if (key === '보강 문제') return q.added
+  if (key === '약점 변형') return !!q.anchor
+  if (key === '기출 연결') return !!q.exam
+  return q.exam === key || q.extension === key
+}
+function priority(q) {
+  return stat(q).solved ? 2 : stat(q).need ? 0 : 1
+}
+function five() {
+  return names
+    .map((_, i) => {
+      const pool = shuffle(
+        deck.filter((q) => q.opts && q.n === i + 13 && !q.extension),
+      )
+      return pool.sort(
+        (a, b) =>
+          priority(a) - priority(b) ||
+          (stat(a).last?.t || 0) - (stat(b).last?.t || 0),
+      )[0]
+    })
+    .filter(Boolean)
+}
+function drills() {
+  const paired = variants()
+  const added = deck.filter((q) => q.added)
+  const chosen = paired.length ? paired : added
+  const steps = years
+    .map((y) => {
+      const group = deck.filter((q) => q.exam === y)
+      return btn(
+        'part:' + y,
+        '<b>' + y + '</b> ' + done(group) + ' / ' + group.length + '　›',
+        'past-paper',
+      )
+    })
+    .join('')
+  return (
+    '<section class="drill"><div class="drill-title"><h2>시험 전 점검</h2>' +
+    btn('part:보강 문제', '보강 문제 ' + added.length + '개 보기 ›', 'link') +
+    '</div>' +
+    '<div class="drill-body"><div><strong>' +
+    (paired.length ? '약점 변형' : '새로운 조건으로 연습') +
+    '</strong><span>정답 ' +
+    done(chosen) +
+    ' / ' +
+    chosen.length +
+    '</span><p>' +
+    (paired.length
+      ? '지난번에 놓친 문제의 조건을 바꿨어요. 기존 문제와 따로 채점해요.'
+      : '기출과 외부 시험의 조건을 바꿔 연습하고, 강의에서 놓치기 쉬운 부분을 확인해요.') +
+    '</p><div class="buttons">' +
+    btn(
+      'target',
+      done(chosen) === chosen.length
+        ? '다시 도전하기 →'
+        : '남은 ' + (chosen.length - done(chosen)) + '개 풀기 →',
+      'primary',
+    ) +
+    (paired.length ? btn('part:약점 변형', '목록', 'link') : '') +
+    '</div></div>' +
+    '<div><strong>강의별 한 문제</strong><span>객관식 5개</span><p>13~17강에서 한 문제씩 골라요. 복습할 문제와 아직 안 푼 문제가 먼저 나와요.</p>' +
+    btn('quick', '빠른 점검 시작 →', 'white') +
+    '</div></div>' +
+    '<div class="papers"><b>' +
+    (state.personal ? '교수 기출' : '시험별 기출 변형') +
+    '</b>' +
+    steps +
+    '</div></section>'
+  )
+}
 function home() {
   const wrong = miss(),
     cleared = done(deck),
@@ -367,6 +449,7 @@ function home() {
     ' / ' +
     deck.length +
     '</span></div>' +
+    drills() +
     '<div class="section"><h2>유형별 연습</h2>' +
     btn('bank', '전체 ' + deck.length + '개 보기 →', 'link') +
     '</div><div class="modes">' +
@@ -461,6 +544,7 @@ function list() {
     const a = stat(q)
     return (
       (!card || cards(q)) &&
+      inPart(q, f.part) &&
       (!f.unit || q.n + '강' === f.unit) &&
       (!f.kind || q.kind === f.kind) &&
       (!f.search ||
@@ -479,6 +563,22 @@ function list() {
           label(a.status) === f.status))
     )
   })
+  if (years.includes(f.part)) activeReview.sort((a, b) => a.examNo - b.examNo)
+  else if (f.part === '약점 변형')
+    activeReview.sort((a, b) => priority(a) - priority(b))
+  const partNote = years.includes(f.part)
+    ? state.personal
+      ? '13~17강에 해당하는 기출 묶음만 원문 순서로 나옵니다. 배점은 시험 원본 기준입니다.'
+      : '원문 순서로 배열한 연습용 변형입니다. 조건과 정답이 원문과 다를 수 있어요.'
+    : f.part === '약점 변형'
+      ? '같은 개념을 처음 보는 조건으로 풀어 보세요. 변형에서 맞혀도 원래 문제의 오답 기록은 남아요.'
+      : f.part === '보강 문제'
+        ? '새로 추가한 문제입니다. 미풀이를 선택하면 아직 열어 보지 않은 문제와 제출 전인 문제를 함께 볼 수 있어요.'
+        : f.part === '외부 심화'
+          ? '강의에서 직접 다루지 않은 세부 조건도 들어 있어요. 수업과 기출을 먼저 확인하세요.'
+          : f.part === '18강 연결'
+            ? '다음 강의인 HTTP와 연결한 선택 문제입니다.'
+            : ''
   m.innerHTML =
     '<div class="section top"><div><small>SP RECALL　/　' +
     (notes ? 'REVIEW' : card ? 'FLASHCARDS' : 'LIBRARY') +
@@ -497,7 +597,9 @@ function list() {
         (state.personal ? '강의 대화에서 놓친 문제도 포함합니다. ' : '') +
         '문제를 다시 맞히면 해결로 이동합니다.</p>'
       : '') +
+    (partNote ? '<p class="caption">' + partNote + '</p>' : '') +
     '<div class="filters">' +
+    (card ? '' : select('part', '전체 묶음', partitions())) +
     select(
       'unit',
       '전체 강의',
@@ -522,6 +624,11 @@ function list() {
           esc(q.kind) +
           '　' +
           q.id +
+          (q.extension ? '　' + esc(q.extension) : '') +
+          (q.exam && state.personal
+            ? '　' + esc(q.exam) + ' ' + q.points + '점'
+            : '') +
+          (q.added ? '<span class="fresh-tag">보강</span>' : '') +
           '</small>' +
           play(q, esc(q.title)) +
           (notes && (stat(q).last?.memo || q.note)
@@ -534,7 +641,12 @@ function list() {
       )
       .join('') ||
       '<div class="empty"><p>' +
-        (notes && f.status === '미해결' && !f.unit && !f.kind && !f.search
+        (notes &&
+        f.status === '미해결' &&
+        !f.unit &&
+        !f.kind &&
+        !f.search &&
+        !f.part
           ? '복습할 문제가 없어요. 문제를 풀면 여기에 모여요.'
           : '조건에 맞는 항목이 없어요.') +
         '</p>' +
@@ -598,7 +710,14 @@ function history(q) {
         : '<details><summary>해설 다시 보기</summary><p>' +
           esc(q.why) +
           '</p></details>') +
-      btn('one:' + q.id, '다시 풀기', 'primary'),
+      btn('one:' + q.id, '다시 풀기', 'primary') +
+      (q.anchor || q.challenge
+        ? btn(
+            'one:' + (q.anchor || q.challenge),
+            q.anchor ? '기존 문제 열기' : '약점 변형 풀기',
+            'paired-btn white',
+          )
+        : ''),
   )
 }
 function storeRun() {
@@ -683,26 +802,39 @@ function readable(text) {
     part = []
     if (!t) return
     if (mode === '@@') blocks.push('<pre><code>' + t + '</code></pre>')
-    else if (mode === '##')
+    else if (mode === '##') {
+      const [head, ...rows] = t.split('\n').map((row) => row.split('|'))
+      const packed = head.length >= 3 || head.some((label) => label.length > 10)
+      const headers = head
+        .map((col) => '<th scope="col">' + col + '</th>')
+        .join('')
+      const body = rows
+        .map(
+          (values) =>
+            '<tr>' +
+            values
+              .map(
+                (val, i) =>
+                  '<td data-label="' +
+                  head[i] +
+                  '"><span>' +
+                  val +
+                  '</span></td>',
+              )
+              .join('') +
+            '</tr>',
+        )
+        .join('')
       blocks.push(
-        '<table>' +
-          t
-            .split('\n')
-            .map(
-              (row, i) =>
-                '<tr>' +
-                row
-                  .split('|')
-                  .map((cell) =>
-                    i ? '<td>' + cell + '</td>' : '<th>' + cell + '</th>',
-                  )
-                  .join('') +
-                '</tr>',
-            )
-            .join('') +
-          '</table>',
+        '<table class="' +
+          (packed ? 'pack' : 'simple') +
+          '"><thead><tr>' +
+          headers +
+          '</tr></thead><tbody>' +
+          body +
+          '</tbody></table>',
       )
-    else blocks.push('<p>' + t + '</p>')
+    } else blocks.push('<p>' + t + '</p>')
   }
   for (const line of text.split('\n')) {
     if (['@@', '##'].includes(line)) {
@@ -747,6 +879,10 @@ function exercise() {
     esc(q.kind) +
     '　' +
     q.id +
+    (q.exam && state.personal
+      ? '　' + esc(q.exam) + ' ' + q.points + '점'
+      : '') +
+    (q.extension ? '　' + esc(q.extension) : '') +
     '</div><div class="reading" lang="en">' +
     readable(q.q) +
     '</div>' +
@@ -805,13 +941,26 @@ function exercise() {
           : '') +
         '<p>' +
         esc(q.why) +
-        '</p><details><summary>출처와 원문 위치</summary><p>' +
+        '</p>' +
+        (q.anchor || q.challenge
+          ? '<p class="paired-note">' +
+            (q.anchor
+              ? '연결된 기존 문제　' + esc(q.anchor)
+              : '같은 개념의 약점 변형　' + esc(q.challenge)) +
+            '</p>'
+          : '') +
+        '<details><summary>출처와 원문 위치</summary><p>' +
         esc(q.source) +
         '<br>94번 강의 합본 ' +
         esc(q.pages) +
         '쪽</p><p>' +
         esc(q.basis) +
         '</p>' +
+        (q.url && /^https:\/\//.test(q.url)
+          ? '<p><a href="' +
+            esc(q.url) +
+            '" rel="noopener noreferrer" target="_blank">대학 공개 시험과 해설 ↗</a></p>'
+          : '') +
         (q.basisPage
           ? btn('sources', '출제 근거 ' + q.basisPage + '쪽 PDF ↓', 'link')
           : '') +
@@ -1109,8 +1258,15 @@ async function handle(act) {
       )
   }
   if (a === 'review') return start(miss())
-  if (a === 'quick')
-    return start(shuffle(deck.filter((x) => x.opts)).slice(0, 5))
+  if (a === 'quick') return start(five())
+  if (a === 'part') return go('bank', { part: id })
+  if (a === 'target') {
+    const candidates = state.personal ? variants() : deck.filter((q) => q.added)
+    const pending = candidates
+      .filter((q) => !stat(q).solved)
+      .sort((a, b) => priority(a) - priority(b))
+    return start(pending.length ? pending : candidates)
+  }
   if (a === 'all') return start(activeReview)
   if (a === 'mix') return start(shuffle(activeReview).slice(0, 5))
   if (a === 'again')
