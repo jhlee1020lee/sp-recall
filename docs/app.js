@@ -1943,7 +1943,7 @@ let fragment = ''
 try {
   fragment = decodeURIComponent(location.hash.slice(1))
 } catch {}
-if (location.hash) window.history.replaceState(null, '', location.pathname)
+if (location.hash) window.history.replaceState(null, '', location.pathname + location.search)
 openingAlias = fragment.startsWith('setup=')
 const initial =
   (openingAlias ? fragment.slice(6) : fragment) ||
