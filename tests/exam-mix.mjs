@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { balanced, eligible } from '../docs/exam-mix.js'
 
 const personal = process.argv[2]
-const source = personal || new URL('../docs/practice.json', import.meta.url)
+const source = personal || new URL('../docs/legacy-prompts.json', import.meta.url)
 const pool = JSON.parse(readFileSync(source, 'utf8')).filter(eligible)
 const counts = {}
 for (const q of pool) counts[q.kind] = (counts[q.kind] || 0) + 1

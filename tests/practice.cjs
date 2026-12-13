@@ -15,9 +15,8 @@ async function ready(p) {
     document.querySelector('.account')?.innerText.includes('동기화 완료'),
   )
 }
-async function signup(p, s) {
-  await go(p, 'signup')
-  await p.fill('#idText', s)
+async function login(p, raw) {
+  await p.fill('#idText', raw.toString('base64url'))
   await p.check('form input[type=checkbox]')
   await p.click('form .primary')
   await ready(p)
@@ -55,10 +54,24 @@ async function measure(p, title) {
       }
     }),
   )
+  const select = await require('./fixture.cjs').installRoom(p)
   await p.goto(base)
   await p.waitForSelector('#idText')
   await measure(p, 'login')
-  await signup(p, '테스트하나')
+  assert.equal(
+    await p.locator('[data-go=signup], [data-go=join-now]').count(),
+    0,
+  )
+  await p.fill('#idText', '미등록테스트')
+  await p.click('form .primary')
+  await p.waitForSelector('p.alert:not(:empty)')
+  assert.equal(events.size, 0)
+  assert.equal(
+    await p.locator('[data-go=signup], [data-go=join-now], .hero').count(),
+    0,
+  )
+  const first = select()
+  await login(p, first)
   await measure(p, 'home')
   for (const [part, count] of [
     ['2025-2', 21],
@@ -72,8 +85,10 @@ async function measure(p, title) {
     await measure(p, 'filter-' + part)
     await go(p, 'home')
   }
-  await go(p, 'target')
-  assert.ok((await p.innerText('.path')).includes('1 / 48'))
+  await go(p, 'bank')
+  await go(p, 'one:A-HTTP-HOL')
+  assert.equal(await p.locator('[data-go=ai]').count(), 1)
+  assert.equal(await p.getByText('답안 제출 후 비교').count(), 0)
   await go(p, 'bank')
   await measure(p, 'bank')
   assert.equal(await p.locator('article').count(), 295)
@@ -129,7 +144,7 @@ async function measure(p, title) {
   )
   await go(p, 'lock')
   await p.waitForSelector('#idText')
-  await signup(p, '테스트둘')
+  await login(p, select())
   await go(p, 'notes')
   assert.equal(await p.locator('article').count(), 0)
   await go(p, 'account')
@@ -138,7 +153,7 @@ async function measure(p, title) {
   await go(p, 'close')
   await go(p, 'lock')
   await p.waitForSelector('#idText')
-  await p.fill('#idText', '테스트하나')
+  await p.fill('#idText', select(first).toString('base64url'))
   await p.click('form .primary')
   await p.waitForSelector('.hero')
   assert.equal(await p.innerText('.review-line em'), '295')
@@ -147,11 +162,11 @@ async function measure(p, title) {
   await p.getByText('기록을 복원했어요.').waitFor()
   assert.equal(await p.locator('article').count(), 295)
   console.log(
-    'Practice 295 prompts + feedback, code',
+    'Private fixture 295 prompts + feedback, code',
     ncode,
     'tables',
     ntable,
-    'pdf, backup, isolated second signup, issues',
+    'pdf, backup, isolated second fixture, issues',
     errors.length,
     errors.slice(0, 6),
   )

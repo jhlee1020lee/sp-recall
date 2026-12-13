@@ -10,10 +10,10 @@ assert.equal(base.protocol, 'http:')
 const raw = crypto.randomBytes(32)
 const secret = raw.toString('base64url')
 const question = {
-  id: 'TEST-REVIEW',
+  id: 'A-HTTP-HOL',
   n: 18,
   title: 'HTTP',
-  kind: '짧은 퀴즈',
+  kind: '외부 변형',
   q: 'Why reuse a TCP connection for more than one HTTP request?',
   why: '연결을 재사용하면 다음 요청에 필요한 새 연결 설정을 생략한다.',
   source: 'Fixture',

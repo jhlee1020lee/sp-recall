@@ -11,5 +11,6 @@
 !/tests/
 !/tests/*.cjs
 !/docs/LICENSES.txt
-!/docs/practice.json
-!/docs/practice.pdf
+!/docs/legacy-prompts.json
+!/tests/fixtures/
+!/tests/fixtures/legacy-basis.pdf

@@ -139,7 +139,7 @@ async function auth(p, val) {
 async function settled(p, tag) {
   try {
     await p.evaluate(async () => {
-      window.testStore = await import('./store.js?v=7')
+      window.testStore = await import('./store.js?v=8')
     })
     await p.waitForFunction(
       (t) => {
@@ -223,10 +223,20 @@ async function shot(p, id) {
   const phone = await open(true)
   await phone.goto(base)
   assert.equal(await phone.evaluate(() => localStorage.length), 0)
-  await go(phone, 'signup')
-  await auth(phone, alias)
-  await expectError(phone, /이미 등록/)
-  await go(phone, 'signin')
+  assert.equal(
+    await phone.locator('[data-go=signup], [data-go=join-now]').count(),
+    0,
+  )
+  if (!live) {
+    await auth(phone, roomName)
+    await expectError(phone, /등록된 개인 아이디가 아니에요/)
+    assert.equal(
+      await phone
+        .locator('[data-go=signup], [data-go=join-now], .hero')
+        .count(),
+      0,
+    )
+  }
   await auth(phone, alias.normalize('NFD'))
   await ready(phone)
   await settled(phone, 'pin,오답')
@@ -258,24 +268,21 @@ async function shot(p, id) {
   if (!live) {
     const other = await open()
     await other.goto(base)
-    await go(other, 'signup')
+    const before = writes
     await auth(other, roomName)
-    await ready(other)
-    await settled(other, 'profile')
-    await phone.fill('#nickname', roomName)
-    await phone.click('#alias .primary')
-    await expectError(phone, /다른 공부방/)
+    await expectError(other, /등록된 개인 아이디가 아니에요/)
+    assert.equal(writes, before)
     await other.close()
   }
   assert.deepEqual(errors, [])
   console.log(
     'PASS ' +
       (live ? 'live relays' : 'mock relays') +
-      ' / isolated vault, existing Korean ID activation, duplicate prevention, fresh phone login by ID, original mode, bookmark and wrong-answer sync, correction synced back to desktop, no plaintext in frames',
+      ' / isolated vault, existing Korean ID activation, sign-up removed, fresh phone login by ID, original mode, bookmark and wrong-answer sync, correction synced back to desktop, no plaintext in frames',
   )
   if (!live)
     console.log(
-      'PASS local-only, partial readback and retry, tampered replies, outage, practice room collision',
+      'PASS local-only, partial readback and retry, tampered replies, outage, unknown IDs cannot create rooms',
     )
 })()
   .catch((e) => {

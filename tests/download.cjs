@@ -71,12 +71,12 @@ async function run() {
         }
       }),
     )
+    const select = await require('./fixture.cjs').installRoom(p)
     await p.goto(base.href)
-    await go('signup')
-    await p.fill('#idText', alias)
+    await p.fill('#idText', select().toString('base64url'))
     await p.click('form .primary')
     await p.waitForSelector('.hero')
-    assert.match(await p.innerText('main'), /연습 공부방/)
+    assert.match(await p.innerText('main'), /개인 공부방/)
 
     await go('bank')
     await go('one:P24F-01')
@@ -101,7 +101,7 @@ async function run() {
     assert.equal(await download(p), finish)
     assert.deepEqual(errors, [])
     console.log(
-      'Practice study log OK (360px, finish and home, two sessions and retry)',
+      'Personal study log OK (360px, finish and home, two sessions and retry)',
     )
   } finally {
     await browser.close()

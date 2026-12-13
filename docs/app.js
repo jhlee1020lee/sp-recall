@@ -26,7 +26,7 @@ import {
   saveRun,
   readRun,
   bindAlias,
-} from './store.js?v=7'
+} from './store.js?v=8'
 const $ = (s) => document.querySelector(s),
   m = $('main'),
   pop = $('dialog')
@@ -97,76 +97,39 @@ function modal(s) {
 const errors = {
   format: '한글, 영문, 숫자, 하이픈, 밑줄로 1~32자를 입력해 주세요.',
   unknown:
-    '등록된 아이디를 찾지 못했어요. 기존 개인방이라면 원래 기기에서 먼저 ‘모든 기기에서 사용’을 눌러 주세요. 새로 가입하면 별도 연습방이 생겨요.',
+    '등록된 개인 아이디가 아니에요. 처음이라면 PC에서 개인용 바로가기를 열고 한글 아이디를 등록하세요.',
+  retired:
+    '이 아이디는 이전 기록만 내려받을 수 있어요. 문제를 풀려면 개인 아이디로 로그인하세요.',
   taken: '이미 등록된 아이디예요. 본인 아이디라면 로그인하세요.',
   reserved: '다른 아이디를 사용해 주세요.',
-  linkError:
-    '개인방 연결을 확인하지 못했어요. 새로 가입하지 말고 잠시 후 다시 로그인하세요.',
+  linkError: '개인방 연결을 확인하지 못했어요. 잠시 후 다시 로그인하세요.',
   linkPending:
     '일부 서버에만 등록됐을 수 있어요. 같은 아이디로 모든 기기에서 사용을 다시 눌러 주세요.',
   conflict:
-    '개인방과 연습방 정보가 겹쳐요. 기존 개인 링크로 접속해서 다른 아이디를 등록하세요.',
+    '아이디 정보가 겹쳐요. 기존 개인 링크로 접속해서 다른 아이디를 등록하세요.',
   unreachable:
     '동기화 서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요.',
   fetch: '자료를 불러오지 못했어요. 연결을 확인한 뒤 다시 시도하세요.',
   session: '창을 새로고침한 뒤 다시 시도하세요.',
 }
-function welcome(signup = false, value = '', reason = '') {
-  const title = signup ? '새 연습방 만들기' : '시스템프로그래밍'
-  const undo = reason === 'unknown' || reason === 'taken'
-  const warn =
-    '아이디만으로 로그인해요. 아이디를 알면 다른 사람도 자료를 보고 기록을 바꿀 수 있어요. 실명 대신 추측하기 어려운 아이디를 쓰세요.'
+function welcome(value = '', reason = '') {
   m.innerHTML =
-    '<section class="gate"><div class="splash"><img src="terminal.svg" alt=""><div class="kicker">SYSTEM PROGRAMMING</div><h2>한 문제씩 풀고,<br>틀린 문제는 한곳에서.</h2><p>13~21강　/　295개 학습 항목</p></div>' +
-    '<div class="auth"><div class="auth-tabs">' +
-    btn('signin', '로그인', !signup ? 'here' : '') +
-    btn('signup', '회원가입', signup ? 'here' : '') +
-    '</div>' +
-    '<h1>' +
-    title +
-    '</h1><p>' +
-    (signup
-      ? '가입하면 연습 문제와 카드 295개가 있는 새 연습방이 생겨요. 기존 개인방의 원문과 기록을 보려면 등록한 아이디로 로그인하세요.'
-      : '등록한 한글 아이디로 로그인하세요. 개인방에서 등록한 아이디는 새 폰에서도 그대로 쓸 수 있어요.') +
-    '</p>' +
+    '<section class="gate"><div class="splash"><img src="terminal.svg" alt=""><div class="kicker">SYSTEM PROGRAMMING</div><h2>기말 기출부터<br>서술형 AI 채점까지</h2><p>13~21강　/　실전 140문제</p></div>' +
+    '<div class="auth"><h1>개인 공부방 로그인</h1><p>등록한 한글 아이디로 PC와 휴대폰에서 이어서 풀 수 있어요.</p>' +
     '<form><label for="idText">아이디</label><div class="inputwrap"><input id="idText" name="studyID" type="text" aria-label="아이디" placeholder="한글, 영문, 숫자 사용 가능" maxlength="128" required autocomplete="off" autocapitalize="none" spellcheck="false" value="' +
     esc(value) +
     '"></div>' +
     '<label class="check"><input type="checkbox"> 이 기기에 아이디 기억하기</label><p role="alert" class="alert">' +
     esc(errors[reason] || reason) +
     '</p>' +
-    '<button class="primary">' +
-    (signup ? '가입하고 시작하기 →' : '로그인 →') +
-    '</button></form>' +
-    '<div class="switch">' +
-    (signup ? '이미 가입했나요? ' : '처음 방문했나요? ') +
-    btn(
-      undo && !signup ? 'join-now' : signup ? 'signin' : 'signup',
-      undo
-        ? signup
-          ? '이 아이디로 로그인'
-          : '이 아이디로 가입'
-        : signup
-          ? '로그인'
-          : '회원가입',
-      'link',
-    ) +
-    '</div>' +
-    '<p class="warning">' +
-    warn +
-    '</p></div></section>'
-  if (reason === 'unknown') {
-    const join = $('[data-go="join-now"]')
-    join.className = 'white join-now'
-    $('#idText').addEventListener(
-      'input',
-      () => {
-        $('.alert').textContent = ''
-        join.textContent = '회원가입'
-        join.dataset.go = 'signup'
-      },
-      { once: true },
-    )
+    '<button class="primary">로그인 →</button></form>' +
+    (reason === 'retired'
+      ? btn('archive', '이전 풀이 기록 다운로드', 'white archive')
+      : '') +
+    '<p class="warning">처음이라면 PC에서 개인용 바로가기를 열고 한글 아이디를 등록하세요. 아이디를 아는 사람도 자료와 유료 채점을 사용할 수 있으니 공유하지 마세요.</p></div></section>'
+  $('#idText').oninput = () => {
+    $('.alert').textContent = ''
+    $('.archive')?.remove()
   }
   $('form').onsubmit = (e) => {
     e.preventDefault()
@@ -180,12 +143,12 @@ function welcome(signup = false, value = '', reason = '') {
     }
     id = id.normalize('NFKC').normalize('NFC')
     const keep = $('input[type=checkbox]').checked
-    enter(id, keep, signup)
+    enter(id, keep)
   }
 }
 let accessToken,
   openingAlias = false
-async function enter(secret, keep = false, signup = false, fromLink = false) {
+async function enter(secret, keep = false, fromLink = false) {
   if (busy) return
   busy = true
   if ($('form')) {
@@ -194,15 +157,15 @@ async function enter(secret, keep = false, signup = false, fromLink = false) {
       .querySelectorAll('.gate button')
       .forEach((b) => (b.disabled = true))
     button.disabled = true
-    button.textContent = signup ? '아이디 확인 중…' : '공부방 확인 중…'
+    button.textContent = '공부방 확인 중…'
     $('#idText').readOnly = true
     $('input[type=checkbox]').disabled = true
   } else m.innerHTML = '<p class="wait">공부방을 여는 중…</p>'
   try {
-    deck = await unlock(secret, signup)
+    deck = await unlock(secret)
     by = Object.fromEntries(deck.map((q) => [q.id, q]))
     keyText = state.name || state.legacy
-    accessToken = state.personal ? state.legacy : keyText
+    accessToken = state.legacy
     sessionStorage['sp-access'] = accessToken
     if (keep) localStorage['sp-access'] = accessToken
     else if (localStorage['sp-access'] !== accessToken)
@@ -211,10 +174,6 @@ async function enter(secret, keep = false, signup = false, fromLink = false) {
     header()
     go('home')
     if (state.missing) toast('읽지 못한 기록이 있습니다. 백업을 확인하세요.')
-    if (signup)
-      toast(
-        '가입 완료! 동기화가 끝나면 다른 기기에서도 같은 아이디로 로그인하세요.',
-      )
     sync()
     if (
       state.personal &&
@@ -229,7 +188,10 @@ async function enter(secret, keep = false, signup = false, fromLink = false) {
       ? e.message
       : '아이디를 확인해 주세요. 브라우저에서 사이트 데이터 저장도 허용해야 합니다.'
     if (e.name === 'TypeError') msg = 'fetch'
-    welcome(signup, fromLink || secret.length > 32 ? '' : secret, msg)
+    welcome(
+      fromLink || secret.length > 32 || msg === 'retired' ? '' : secret,
+      msg,
+    )
     $('input[type=checkbox]').checked = keep
   } finally {
     busy = false
@@ -244,7 +206,7 @@ function aliasForm() {
         : state.name
           ? '이 브라우저에서 쓰던 아이디를 그대로 등록할 수 있어요.'
           : '기출 원문과 오답 기록을 열 한글 아이디를 정하세요.') +
-      ' 폰에서 사이트를 열고 같은 아이디로 로그인하면 돼요. QR이나 회원가입은 필요 없어요.</p>' +
+      ' 폰에서 사이트를 열고 같은 아이디로 로그인하면 돼요.</p>' +
       '<form id="alias"><label for="nickname">개인 아이디</label><div class="name-row"><input type="text" id="nickname" required maxlength="32" aria-label="한글 아이디" placeholder="한글, 영문, 숫자 사용 가능" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"><button type="button" class="link" id="suggest">아이디 추천</button></div>' +
       '<p class="alias-warning"><b>이 아이디가 비밀번호 역할을 해요.</b> 아이디를 알거나 맞힌 사람도 원문을 보고 기록을 바꿀 수 있어요. 실명과 짧은 닉네임은 피하세요. 등록하면 암호화한 접속 정보가 공개 동기화 서버에 저장돼요. 이전 사본은 남을 수 있어요.</p>' +
       '<p class="alert" role="alert"></p><button class="primary" type="submit">모든 기기에서 사용</button>' +
@@ -287,7 +249,7 @@ function aliasForm() {
     } catch (err) {
       form.querySelector('.alert').textContent =
         err.message === 'taken'
-          ? '다른 공부방에서 쓰는 아이디예요. 기록을 합치지 않고 그대로 두었어요. 다른 아이디를 입력하세요.'
+          ? '이미 쓰는 아이디예요. 다른 아이디를 입력하세요.'
           : errors[err.message] ||
             '등록을 확인하지 못했어요. 같은 아이디로 다시 시도하세요.'
     } finally {
@@ -400,7 +362,7 @@ const years = ['2025-2', '2025-1', '2024-2']
 function paperLabel(q) {
   if (!q.exam) return ''
   const num = q.source.match(/Q\d+(?:\([^)]*\))?/)?.[0] ?? ''
-  const detail = state.personal ? q.points + '점' : '변형'
+  const detail = q.points + '점'
   return (
     '　<span class="paper-num">' +
     esc(q.exam + ' ' + num + ' ' + detail) +
@@ -411,7 +373,7 @@ const variants = () => deck.filter((q) => q.anchor)
 const partitions = () => [
   mixName,
   '보강 문제',
-  ...(state.personal ? ['약점 변형'] : []),
+  '약점 변형',
   '기출 연결',
   ...years,
   '외부 심화',
@@ -485,7 +447,7 @@ function drills() {
     '</div>' +
     '</div></div>' +
     '<div class="papers"><b>' +
-    (state.personal ? '교수 기출' : '시험별 기출 변형') +
+    '교수 기출' +
     '</b>' +
     steps +
     '</div></section>'
@@ -525,14 +487,14 @@ function home() {
   const hist = deck.filter((q) => stat(q).history.length)
   const types = [
     '짧은 퀴즈',
-    state.personal ? '교수 기출' : '기출 변형',
+    '교수 기출',
     '기출형 예상',
     '외부 변형',
     '플래시카드',
   ]
   m.innerHTML =
     '<div class="section top"><div><small>' +
-    (state.personal ? '개인 공부방' : '연습 공부방') +
+    '개인 공부방' +
     '　/　13~21강</small><h1>기말고사 복습</h1></div>' +
     btn('sources', '출제 근거 ↗', 'link') +
     '</div>' +
@@ -626,9 +588,7 @@ function home() {
       })
       .join('') +
     '</div><p class="fine">' +
-    (state.personal
-      ? '이전 대화에서 확인한 복습 항목은 정답 수에서 제외해요.'
-      : '연습 공부방은 수업에 맞춘 변형 문항을 사용해요. 개인 자료는 기존 링크에서 열 수 있어요.') +
+    '이전 대화에서 확인한 복습 항목은 정답 수에서 제외해요.' +
     '</p>'
 }
 function select(k, n, opts) {
@@ -700,9 +660,7 @@ function list() {
     f.part === mixName
       ? '강의별로 한 문제씩 섞고, 문제가 남은 강의를 돌아가며 끝까지 출제해요. 한 번 시작한 세트 안에서는 같은 문제가 반복되지 않아요.'
       : years.includes(f.part)
-        ? state.personal
-          ? '기말 한 회분 100점입니다. 소문항을 원문 순서대로 묶었어요. 묶음별 정답 수와 시험 점수는 달라요.'
-          : '원문 순서로 배열한 연습용 변형입니다. 조건과 정답이 원문과 다를 수 있어요.'
+        ? '기말 한 회분 100점입니다. 소문항을 원문 순서대로 묶었어요. 묶음별 정답 수와 시험 점수는 달라요.'
         : f.part === '약점 변형'
           ? '같은 개념을 처음 보는 조건으로 풀어 보세요. 변형에서 맞혀도 원래 문제의 오답 기록은 남아요.'
           : f.part === '보강 문제'
@@ -733,7 +691,7 @@ function list() {
     '</div></div>' +
     (notes
       ? '<p class="caption">' +
-        (state.personal ? '강의 대화에서 놓친 문제도 포함합니다. ' : '') +
+        '강의 대화에서 놓친 문제도 포함합니다. ' +
         '문제를 다시 맞히면 해결로 이동합니다.</p>'
       : '') +
     (partNote ? '<p class="caption">' + partNote + '</p>' : '') +
@@ -1239,9 +1197,7 @@ function exercise() {
             ? '카드 뒤집기 ↻'
             : q.opts
               ? '채점하기'
-              : canGrade
-                ? '직접 비교'
-                : '답안 제출 후 비교',
+              : '직접 비교',
           canGrade ? 'white' : 'primary',
         ) +
         (!cards(q) ? btn('reveal', '모르겠어요', 'white') : '') +
@@ -1391,30 +1347,22 @@ function finish() {
     '</div>'
 }
 function account() {
-  const personal = state.personal
   modal(
-    '<small>' +
-      (personal ? '개인 공부방' : '연습 공부방') +
-      '</small><h2>아이디와 동기화</h2><p id="cloudtext">' +
+    '<small>개인 공부방</small><h2>아이디와 동기화</h2><p id="cloudtext">' +
       esc(state.status) +
-      '</p>' +
-      '<p>' +
-      (personal
-        ? state.mobile
-          ? '새 폰에서도 같은 아이디로 로그인하면 기출 원문과 동기화한 기록이 열려요.'
-          : '한글 아이디를 등록하면 새 폰에서도 QR 없이 원문과 기록을 열 수 있어요.'
-        : '다른 기기에서도 같은 아이디를 입력하면 풀이와 별표를 불러와요. 아이디를 아는 사람은 이 기록을 열 수 있어요.') +
+      '</p><p>' +
+      (state.mobile
+        ? '새 폰에서도 같은 아이디로 로그인하면 기출 원문과 동기화한 기록이 열려요.'
+        : '한글 아이디를 등록하면 새 폰에서도 QR 없이 원문과 기록을 열 수 있어요.') +
       '</p>' +
       '<div class="buttons">' +
       btn('sync', '지금 동기화', 'primary') +
       btn('showid', '아이디 확인', 'white') +
-      (personal
-        ? btn(
-            'alias',
-            state.mobile ? '기기 공용 아이디 관리' : '한글 아이디 등록',
-            'white',
-          )
-        : '') +
+      btn(
+        'alias',
+        state.mobile ? '기기 공용 아이디 관리' : '한글 아이디 등록',
+        'white',
+      ) +
       '</div><p id="privateid"></p><label><input id="remember" type="checkbox" ' +
       (localStorage['sp-access'] === accessToken ? 'checked' : '') +
       '> 이 기기에서 로그인 유지</label><hr>' +
@@ -1462,7 +1410,7 @@ async function showQR() {
 
 const logButton = () =>
   btn('studylog', '공부 기록 다운로드 ↓', 'white studylog')
-function exportLog() {
+function exportLog(catalog = deck) {
   const rows = withReviews(all()).filter(
     (r) => r.type === 'pin' || r.type === 'attempt',
   )
@@ -1476,7 +1424,11 @@ function exportLog() {
     .slice(0, 19)
     .replaceAll(':', '')
     .replace('T', '_')
-  let md = studyLog({ deck, rows, names, now })
+  let md = studyLog({ deck: catalog, rows, names, now })
+  if (catalog !== deck)
+    md =
+      '# 이전 풀이 기록\n\n개인 공부방 진도와 별도로 보관한 기록입니다.\n\n' +
+      md
   md +=
     '\n이 기기에 저장되거나 동기화된 기록만 포함했습니다. 작성 중인 답안은 제외했습니다.\n'
   if (state.missing) md += '일부 저장된 기록을 불러오지 못했습니다.\n'
@@ -1500,24 +1452,17 @@ async function handle(act, button) {
     q = by[id],
     cur = queue[pos]
   if (!deck.length) {
-    if (a === 'join-now') {
-      const input = $('#idText')
-      const keep = $('input[type=checkbox]').checked
-      if (input.value !== input.defaultValue) {
-        welcome(true, input.value)
-        $('input[type=checkbox]').checked = keep
-        return
+    if (a === 'archive' && !state.personal) {
+      busy = true
+      button.disabled = true
+      try {
+        const res = await fetch('legacy-prompts.json')
+        if (!res.ok) throw Error('fetch')
+        exportLog(await res.json())
+      } finally {
+        busy = false
+        button.disabled = false
       }
-      return enter(
-        input.value.trim().normalize('NFKC').normalize('NFC'),
-        keep,
-        true,
-      )
-    }
-    if (a === 'signin' || a === 'signup') {
-      const keep = $('input[type=checkbox]')?.checked
-      welcome(a === 'signup', $('#idText')?.value || '')
-      $('input[type=checkbox]').checked = !!keep
     }
     return
   }
@@ -1586,11 +1531,7 @@ async function handle(act, button) {
     return download(await backup(), 'application/json', 'sp-recall-backup.json')
   if (a === 'import') return $('#file').click()
   if (a === 'sources')
-    return download(
-      await asset('notes'),
-      'application/pdf',
-      state.personal ? 'SP_출제근거.pdf' : 'SP_연습문제_출제근거.pdf',
-    )
+    return download(await asset('notes'), 'application/pdf', 'SP_출제근거.pdf')
   if (a === 'pin') {
     await save({ type: 'pin', id, value: !stat(q).saved })
     update()
@@ -1631,7 +1572,7 @@ async function handle(act, button) {
   if (a === 'quick') return start(onePerLecture())
   if (a === 'part') return go('bank', { part: id })
   if (a === 'target') {
-    const candidates = state.personal ? variants() : deck.filter((q) => q.added)
+    const candidates = variants()
     const pending = candidates
       .filter((q) => !stat(q).solved)
       .sort((a, b) => priority(a) - priority(b))
@@ -1730,6 +1671,5 @@ const initial =
   (openingAlias ? fragment.slice(6) : fragment) ||
   sessionStorage['sp-access'] ||
   localStorage['sp-access']
-if (initial)
-  enter(initial, localStorage['sp-access'] === initial, false, !!fragment)
+if (initial) enter(initial, localStorage['sp-access'] === initial, !!fragment)
 else welcome()

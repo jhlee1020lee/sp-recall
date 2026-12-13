@@ -21,11 +21,6 @@ export function all() {
 }
 export async function asset(id) {
   if (!/^[a-z]+\d*$/.test(id)) throw Error('asset')
-  if (!state.personal && id === 'notes') {
-    const r = await fetch('practice.pdf?v=6')
-    if (!r.ok) throw Error('fetch')
-    return r.arrayBuffer()
-  }
   const response = await fetch(id + '.bin?v=6', { cache: 'no-cache' })
   if (!response.ok) throw Error('fetch')
   return open(id, new Uint8Array(await response.arrayBuffer()))
@@ -182,7 +177,7 @@ async function inspectName(raw, ns) {
   }
   return { sk, author, practice, material, links, active: active.length }
 }
-async function resolve(secret, signup) {
+async function resolve(secret) {
   let raw = await oldKey(secret)
   if (raw) return { raw, personal: true }
   const name = normalized(secret)
@@ -200,12 +195,10 @@ async function resolve(secret, signup) {
   if (local) return { raw, name, personal: false }
   const account = await inspectName(raw, ns)
   if (account.material) {
-    if (signup) throw Error('taken')
     return { raw: account.material, name, personal: true, remote: true }
   }
-  if (account.practice && signup) throw Error('taken')
-  if (!account.practice && !signup) throw Error('unknown')
-  return { raw, name, personal: false, empty: !account.practice }
+  if (!account.practice) throw Error('unknown')
+  return { raw, name, personal: false }
 }
 async function cacheName(name, ns, mobile) {
   localStorage['spr-alias-name'] = await seal('local-alias', {
@@ -301,19 +294,9 @@ async function lookup() {
     throw Error('unreachable')
   return local
 }
-async function createProfile() {
-  const row = { type: 'profile', uid: profile, id: 'profile', t: Date.now() }
-  const id = space + profile
-  localStorage.setItem(id, await seal(id, row))
-  logs.set(profile, row)
-}
-export async function unlock(secret, signup = false) {
+export async function unlock(secret) {
   if (loaded) throw Error('session')
-  const { raw, name, personal, remote, empty } = await resolve(
-    secret.trim(),
-    signup,
-  )
-  if (signup && personal) throw Error('taken')
+  const { raw, name, personal, remote } = await resolve(secret.trim())
   logs.clear()
   peers.clear()
   seen.clear()
@@ -333,37 +316,31 @@ export async function unlock(secret, signup = false) {
   state.legacy = ''
   state.name = name || ''
   state.mobile = false
-  let deck
-  if (personal) {
-    deck = JSON.parse(dec.decode(await asset('deck')))
-    state.legacy = dec.decode(await asset('userid'))
-    if (remote) {
-      const aliasNS = await namespace(await derive(name))
-      await cacheName(name, aliasNS, true)
-    } else if (localStorage['spr-alias-name']) {
-      try {
-        const record = JSON.parse(
-          dec.decode(
-            await open('local-alias', buf(localStorage['spr-alias-name'])),
-          ),
-        )
-        if (!name || name === record.name) {
-          state.name = record.name
-          state.mobile = Boolean(record.mobile)
-        }
-      } catch {}
-    }
-  } else {
-    const exists = logs.size > 0 || (!empty && (await lookup()))
-    if (exists && signup) throw Error('taken')
-    if (!exists && !signup) throw Error('unknown')
-    const res = await fetch('practice.json?v=6', { cache: 'no-cache' })
-    if (!res.ok) throw Error('fetch')
-    deck = await res.json()
-    if (!logs.has(profile)) await createProfile()
+  // Legacy IDs may read archived attempts, never start a session or sync writes.
+  if (!personal) {
+    if (!(await lookup())) throw Error('unknown')
+    throw Error('retired')
+  }
+  const deck = JSON.parse(dec.decode(await asset('deck')))
+  state.legacy = dec.decode(await asset('userid'))
+  if (remote) {
+    const aliasNS = await namespace(await derive(name))
+    await cacheName(name, aliasNS, true)
+  } else if (localStorage['spr-alias-name']) {
+    try {
+      const record = JSON.parse(
+        dec.decode(
+          await open('local-alias', buf(localStorage['spr-alias-name'])),
+        ),
+      )
+      if (!name || name === record.name) {
+        state.name = record.name
+        state.mobile = Boolean(record.mobile)
+      }
+    } catch {}
   }
   if (!Array.isArray(deck) || !deck.length) throw Error('fetch')
-  state.runKey = personal ? 'spr-session:queue' : 'progress:' + space
+  state.runKey = 'spr-session:queue'
   loaded = true
   return deck
 }

@@ -1084,23 +1084,8 @@ dialog:has(.zoom) {
   padding: 42px 44px;
   min-width: 0;
 }
-.auth .auth-tabs {
-  background: #eff3fa;
-  display: flex;
-  padding: 4px;
-  border-radius: 13px;
-}
-.auth-tabs button {
-  padding: 10px;
-  font-size: 15px;
-  flex: 1;
-  color: #596982;
-}
-.auth-tabs .here {
-  background: white;
-  color: #264eda;
-  border-radius: 10px;
-  box-shadow: 0 2px 6px #1c388319;
+.auth .archive {
+  margin-top: 12px;
 }
 .auth h1 {
   font-size: 26px;
@@ -1148,7 +1133,6 @@ button:disabled {
   opacity: 0.65;
   cursor: progress;
 }
-.auth .switch,
 .auth .warning {
   color: var(--muted);
   font-size: 14px;
@@ -1160,10 +1144,6 @@ button:disabled {
   padding-top: 16px;
   border-top: 1px solid #e7ecf6;
   text-align: left;
-}
-.switch .link {
-  width: auto;
-  padding: 2px 6px;
 }
 p.alert {
   color: #b43a28;
@@ -1253,12 +1233,6 @@ section.sheet .meta {
   }
   .gate .warning {
     font-size: 13px;
-  }
-  .auth-tabs button {
-    padding: 9px;
-  }
-  .auth .switch {
-    margin-top: 12px;
   }
   header .wrap {
     min-height: 60px;
@@ -1654,13 +1628,6 @@ article p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: keep-all;
-}
-.gate .switch .join-now {
-  font-weight: 700;
-  padding: 10px 18px;
-  border: 1px solid #9cb5ff;
-  color: #1845c2;
-  margin: 6px auto;
 }
 @media (max-width: 630px) {
   .sheet .feedback p.explanation {
