@@ -61,9 +61,11 @@ async function measure(p, title) {
   await signup(p, '테스트하나')
   await measure(p, 'home')
   for (const [part, count] of [
-    ['2025-2', 15],
-    ['2025-1', 9],
-    ['2024-2', 7],
+    ['2025-2', 21],
+    ['2025-1', 15],
+    ['2024-2', 12],
+    ['13~17강', 172],
+    ['18~21강', 123],
     ['보강 문제', 48],
   ]) {
     await go(p, 'part:' + part)
@@ -75,13 +77,13 @@ async function measure(p, title) {
   assert.ok((await p.innerText('.path')).includes('1 / 48'))
   await go(p, 'bank')
   await measure(p, 'bank')
-  assert.equal(await p.locator('article').count(), 172)
+  assert.equal(await p.locator('article').count(), 295)
   await go(p, 'pin:P24F-01')
   await p.waitForSelector('.star.on')
   await go(p, 'all')
   let ncode = 0,
     ntable = 0
-  for (let i = 0; i < 172; i++) {
+  for (let i = 0; i < 295; i++) {
     const item = await p.evaluate(() => ({
       meta: document
         .querySelector('.meta')
@@ -140,13 +142,13 @@ async function measure(p, title) {
   await p.fill('#idText', '테스트하나')
   await p.click('form .primary')
   await p.waitForSelector('.hero')
-  assert.equal(await p.innerText('.hero em'), '172')
+  assert.equal(await p.innerText('.hero em'), '295')
   await go(p, 'account')
   await p.setInputFiles('#file', backup)
   await p.getByText('기록을 복원했어요.').waitFor()
-  assert.equal(await p.locator('article').count(), 172)
+  assert.equal(await p.locator('article').count(), 295)
   console.log(
-    'Practice 172 prompts + feedback, code',
+    'Practice 295 prompts + feedback, code',
     ncode,
     'tables',
     ntable,

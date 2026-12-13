@@ -10,7 +10,7 @@ import {
   saveRun,
   readRun,
   bindLocalAlias,
-} from './store.js?v=4'
+} from './store.js?v=5'
 const $ = (s) => document.querySelector(s),
   m = $('main'),
   pop = $('dialog')
@@ -28,6 +28,10 @@ const names = [
   '신호',
   '네트워크 주소',
   '소켓 입출력',
+  'HTTP와 웹 서버',
+  '병렬 처리와 서버',
+  '스레드',
+  '경쟁과 동기화',
 ]
 const marks = ['오답', '부분', '해설', '정답'],
   label = (x) =>
@@ -76,7 +80,8 @@ function modal(s) {
 }
 const errors = {
   format: '한글, 영문, 숫자, 하이픈, 밑줄로 1~32자를 입력해 주세요.',
-  unknown: '등록되지 않은 아이디예요. 이 아이디로 바로 가입할 수 있어요.',
+  unknown:
+    '등록되지 않은 아이디예요. 아래에서 이 아이디로 새 연습방을 만들 수 있어요.',
   taken: '이미 등록된 아이디예요. 본인 아이디라면 로그인하세요.',
   reserved: '다른 아이디를 사용해 주세요.',
   unreachable:
@@ -90,7 +95,7 @@ function welcome(signup = false, value = '', reason = '') {
   const warn =
     '아이디만으로 로그인해요. 다른 사람도 아이디를 알면 기록을 보고 바꿀 수 있어요. 실명 대신 추측하기 어려운 아이디를 쓰세요.'
   m.innerHTML =
-    '<section class="gate"><div class="splash"><img src="terminal.svg" alt=""><div class="kicker">SYSTEM PROGRAMMING</div><h2>한 문제씩 풀고,<br>틀린 문제는 한곳에서.</h2><p>13~17강　/　172개 학습 항목</p></div>' +
+    '<section class="gate"><div class="splash"><img src="terminal.svg" alt=""><div class="kicker">SYSTEM PROGRAMMING</div><h2>한 문제씩 풀고,<br>틀린 문제는 한곳에서.</h2><p>13~21강　/　295개 학습 항목</p></div>' +
     '<div class="auth"><div class="auth-tabs">' +
     btn('signin', '로그인', !signup ? 'here' : '') +
     btn('signup', '회원가입', signup ? 'here' : '') +
@@ -99,8 +104,8 @@ function welcome(signup = false, value = '', reason = '') {
     title +
     '</h1><p>' +
     (signup
-      ? '아이디만 정하면 연습 문제 172개를 풀 수 있어요. 기존 기출 원문과 오답은 개인 링크로 열어 주세요.'
-      : '한글 아이디나 기존 개인 아이디로 이어서 공부하세요.') +
+      ? '아이디만 정하면 연습 문제와 카드 295개를 풀 수 있어요. 기존 기출 원문과 오답은 개인 링크로 열어 주세요.'
+      : '한글 아이디로 로그인하세요. 처음 쓰는 아이디라면 입력한 이름으로 바로 가입할 수 있어요.') +
     '</p>' +
     '<form><label for="idText">아이디</label><div class="inputwrap"><input id="idText" name="studyID" type="text" aria-label="아이디" placeholder="한글, 영문, 숫자 사용 가능" maxlength="128" required autocomplete="off" autocapitalize="none" spellcheck="false" value="' +
     esc(value) +
@@ -114,7 +119,7 @@ function welcome(signup = false, value = '', reason = '') {
     '<div class="switch">' +
     (signup ? '이미 가입했나요? ' : '처음 방문했나요? ') +
     btn(
-      signup ? 'signin' : 'signup',
+      undo && !signup ? 'join-now' : signup ? 'signin' : 'signup',
       undo
         ? signup
           ? '이 아이디로 로그인'
@@ -128,6 +133,19 @@ function welcome(signup = false, value = '', reason = '') {
     '<p class="warning">' +
     warn +
     '</p></div></section>'
+  if (reason === 'unknown') {
+    const join = $('[data-go="join-now"]')
+    join.className = 'white join-now'
+    $('#idText').addEventListener(
+      'input',
+      () => {
+        $('.alert').textContent = ''
+        join.textContent = '회원가입'
+        join.dataset.go = 'signup'
+      },
+      { once: true },
+    )
+  }
   $('form').onsubmit = (e) => {
     e.preventDefault()
     if (busy) return
@@ -303,8 +321,20 @@ function resume() {
   } catch {}
 }
 const years = ['2025-2', '2025-1', '2024-2']
+function paperLabel(q) {
+  if (!q.exam) return ''
+  const num = q.source.match(/Q\d+(?:\([^)]*\))?/)?.[0] ?? ''
+  const detail = state.personal ? q.points + '점' : '변형'
+  return (
+    '　<span class="paper-num">' +
+    esc(q.exam + ' ' + num + ' ' + detail) +
+    '</span>'
+  )
+}
 const variants = () => deck.filter((q) => q.anchor)
 const partitions = () => [
+  '18~21강',
+  '13~17강',
   '보강 문제',
   ...(state.personal ? ['약점 변형'] : []),
   '기출 연결',
@@ -314,6 +344,8 @@ const partitions = () => [
 ]
 function inPart(q, key) {
   if (!key) return true
+  if (key === '18~21강') return q.n >= 18
+  if (key === '13~17강') return q.n < 18
   if (key === '보강 문제') return q.added
   if (key === '약점 변형') return !!q.anchor
   if (key === '기출 연결') return !!q.exam
@@ -322,11 +354,13 @@ function inPart(q, key) {
 function priority(q) {
   return stat(q).solved ? 2 : stat(q).need ? 0 : 1
 }
-function five() {
+function onePerLecture(part) {
   return names
     .map((_, i) => {
       const pool = shuffle(
-        deck.filter((q) => q.opts && q.n === i + 13 && !q.extension),
+        deck.filter(
+          (q) => q.opts && q.n === i + 13 && !q.extension && inPart(q, part),
+        ),
       )
       return pool.sort(
         (a, b) =>
@@ -352,7 +386,7 @@ function drills() {
     .join('')
   return (
     '<section class="drill"><div class="drill-title"><h2>시험 전 점검</h2>' +
-    btn('part:보강 문제', '보강 문제 ' + added.length + '개 보기 ›', 'link') +
+    btn('part:보강 문제', '13~17강 보강 ' + added.length + '개 ›', 'link') +
     '</div>' +
     '<div class="drill-body"><div><strong>' +
     (paired.length ? '약점 변형' : '새로운 조건으로 연습') +
@@ -362,7 +396,7 @@ function drills() {
     chosen.length +
     '</span><p>' +
     (paired.length
-      ? '지난번에 놓친 문제의 조건을 바꿨어요. 기존 문제와 따로 채점해요.'
+      ? '13~17강에서 놓친 문제의 조건을 바꿨어요. 기존 문제와 따로 채점해요.'
       : '기출과 외부 시험의 조건을 바꿔 연습하고, 강의에서 놓치기 쉬운 부분을 확인해요.') +
     '</p><div class="buttons">' +
     btn(
@@ -374,8 +408,11 @@ function drills() {
     ) +
     (paired.length ? btn('part:약점 변형', '목록', 'link') : '') +
     '</div></div>' +
-    '<div><strong>강의별 한 문제</strong><span>객관식 5개</span><p>13~17강에서 한 문제씩 골라요. 복습할 문제와 아직 안 푼 문제가 먼저 나와요.</p>' +
-    btn('quick', '빠른 점검 시작 →', 'white') +
+    '<div><strong>강의별 한 문제</strong><span>객관식</span><p>각 강의에서 복습할 문제와 아직 풀지 않은 문제를 먼저 골라요.</p><div class="buttons">' +
+    btn('quick:13~17강', '13~17강 5개', 'white') +
+    btn('quick:18~21강', '18~21강 4개', 'white') +
+    btn('quick', '전체 9개', 'white') +
+    '</div>' +
     '</div></div>' +
     '<div class="papers"><b>' +
     (state.personal ? '교수 기출' : '시험별 기출 변형') +
@@ -399,7 +436,7 @@ function home() {
   m.innerHTML =
     '<div class="section top"><div><small>' +
     (state.personal ? '개인 공부방' : '연습 공부방') +
-    '　/　13~17강</small><h1>기말고사 복습</h1></div>' +
+    '　/　13~21강</small><h1>기말고사 복습</h1></div>' +
     btn('sources', '출제 근거 ↗', 'link') +
     '</div>' +
     '<section class="hero"><div><span class="eyebrow">맞춤 복습</span><h2>' +
@@ -449,6 +486,22 @@ function home() {
     ' / ' +
     deck.length +
     '</span></div>' +
+    '<section class="scope-bar" aria-label="범위별 연습"><b>범위별 연습</b>' +
+    ['13~17강', '18~21강']
+      .map((range) => {
+        const group = deck.filter((q) => inPart(q, range))
+        return btn(
+          'part:' + range,
+          '<strong>' +
+            range +
+            '</strong> <span>' +
+            group.length +
+            '개　›</span>',
+          'scope-btn',
+        )
+      })
+      .join('') +
+    '</section>' +
     drills() +
     '<div class="section"><h2>유형별 연습</h2>' +
     btn('bank', '전체 ' + deck.length + '개 보기 →', 'link') +
@@ -566,19 +619,22 @@ function list() {
   if (years.includes(f.part)) activeReview.sort((a, b) => a.examNo - b.examNo)
   else if (f.part === '약점 변형')
     activeReview.sort((a, b) => priority(a) - priority(b))
-  const partNote = years.includes(f.part)
-    ? state.personal
-      ? '13~17강에 해당하는 기출 묶음만 원문 순서로 나옵니다. 배점은 시험 원본 기준입니다.'
-      : '원문 순서로 배열한 연습용 변형입니다. 조건과 정답이 원문과 다를 수 있어요.'
-    : f.part === '약점 변형'
-      ? '같은 개념을 처음 보는 조건으로 풀어 보세요. 변형에서 맞혀도 원래 문제의 오답 기록은 남아요.'
-      : f.part === '보강 문제'
-        ? '새로 추가한 문제입니다. 미풀이를 선택하면 아직 열어 보지 않은 문제와 제출 전인 문제를 함께 볼 수 있어요.'
-        : f.part === '외부 심화'
-          ? '강의에서 직접 다루지 않은 세부 조건도 들어 있어요. 수업과 기출을 먼저 확인하세요.'
-          : f.part === '18강 연결'
-            ? '다음 강의인 HTTP와 연결한 선택 문제입니다.'
-            : ''
+  const partNote =
+    f.part === '18~21강'
+      ? 'HTTP, 병렬 서버, 스레드, 동기화 순서예요. 강의와 유형을 더 좁혀서 풀 수 있어요.'
+      : years.includes(f.part)
+        ? state.personal
+          ? '기말 한 회분 100점입니다. 소문항을 원문 순서대로 묶었어요. 묶음별 정답 수와 시험 점수는 달라요.'
+          : '원문 순서로 배열한 연습용 변형입니다. 조건과 정답이 원문과 다를 수 있어요.'
+        : f.part === '약점 변형'
+          ? '같은 개념을 처음 보는 조건으로 풀어 보세요. 변형에서 맞혀도 원래 문제의 오답 기록은 남아요.'
+          : f.part === '보강 문제'
+            ? '13~17강 보강 문제입니다. 미풀이를 선택하면 아직 채점하지 않은 문제가 나와요.'
+            : f.part === '외부 심화'
+              ? '강의에서 직접 다루지 않은 세부 조건도 들어 있어요. 수업과 기출을 먼저 확인하세요.'
+              : f.part === '18강 연결'
+                ? '17강 소켓에서 18강 HTTP로 이어지는 두 문제입니다.'
+                : ''
   m.innerHTML =
     '<div class="section top"><div><small>SP RECALL　/　' +
     (notes ? 'REVIEW' : card ? 'FLASHCARDS' : 'LIBRARY') +
@@ -599,7 +655,7 @@ function list() {
       : '') +
     (partNote ? '<p class="caption">' + partNote + '</p>' : '') +
     '<div class="filters">' +
-    (card ? '' : select('part', '전체 묶음', partitions())) +
+    select('part', '전체 묶음', card ? ['13~17강', '18~21강'] : partitions()) +
     select(
       'unit',
       '전체 강의',
@@ -625,9 +681,7 @@ function list() {
           '　' +
           q.id +
           (q.extension ? '　' + esc(q.extension) : '') +
-          (q.exam && state.personal
-            ? '　' + esc(q.exam) + ' ' + q.points + '점'
-            : '') +
+          paperLabel(q) +
           (q.added ? '<span class="fresh-tag">보강</span>' : '') +
           '</small>' +
           play(q, esc(q.title)) +
@@ -801,10 +855,20 @@ function readable(text) {
     const t = esc(part.join('\n').trim())
     part = []
     if (!t) return
-    if (mode === '@@') blocks.push('<pre><code>' + t + '</code></pre>')
-    else if (mode === '##') {
+    if (mode === '@@') {
+      // Allow a wrap at an argument boundary before breaking a token.
+      const code = t
+        .replace(/([,(])(?=\S)/g, '$1<wbr>')
+        .replace(
+          /(?:&amp;)?[a-zA-Z_]\w*-&gt;[a-zA-Z_]\w*/g,
+          '<span class="member">$&</span>',
+        )
+      blocks.push('<pre><code>' + code + '</code></pre>')
+    } else if (mode === '##') {
       const [head, ...rows] = t.split('\n').map((row) => row.split('|'))
       const packed = head.length >= 3 || head.some((label) => label.length > 10)
+      const balanced =
+        head.length === 2 && head.every((h) => /^Thread \d+$/.test(h))
       const headers = head
         .map((col) => '<th scope="col">' + col + '</th>')
         .join('')
@@ -827,7 +891,7 @@ function readable(text) {
         .join('')
       blocks.push(
         '<table class="' +
-          (packed ? 'pack' : 'simple') +
+          (packed ? 'pack' : balanced ? 'simple paired' : 'simple') +
           '"><thead><tr>' +
           headers +
           '</tr></thead><tbody>' +
@@ -879,9 +943,7 @@ function exercise() {
     esc(q.kind) +
     '　' +
     q.id +
-    (q.exam && state.personal
-      ? '　' + esc(q.exam) + ' ' + q.points + '점'
-      : '') +
+    paperLabel(q) +
     (q.extension ? '　' + esc(q.extension) : '') +
     '</div><div class="reading" lang="en">' +
     readable(q.q) +
@@ -939,7 +1001,7 @@ function exercise() {
         (q.opts
           ? '<b>정답　' + 'ABCD'[q.ans] + '. ' + esc(q.opts[q.ans]) + '</b>'
           : '') +
-        '<p>' +
+        '<p class="explanation">' +
         esc(q.why) +
         '</p>' +
         (q.anchor || q.challenge
@@ -951,7 +1013,7 @@ function exercise() {
           : '') +
         '<details><summary>출처와 원문 위치</summary><p>' +
         esc(q.source) +
-        '<br>94번 강의 합본 ' +
+        (q.n === 20 ? '<br>95번 20강 개정본 ' : '<br>94번 강의 합본 ') +
         esc(q.pages) +
         '쪽</p><p>' +
         esc(q.basis) +
@@ -959,7 +1021,7 @@ function exercise() {
         (q.url && /^https:\/\//.test(q.url)
           ? '<p><a href="' +
             esc(q.url) +
-            '" rel="noopener noreferrer" target="_blank">대학 공개 시험과 해설 ↗</a></p>'
+            '" rel="noopener noreferrer" target="_blank">외부 문제 원출처 ↗</a></p>'
           : '') +
         (q.basisPage
           ? btn('sources', '출제 근거 ' + q.basisPage + '쪽 PDF ↓', 'link')
@@ -1150,6 +1212,20 @@ async function handle(act) {
     q = by[id],
     cur = queue[pos]
   if (!deck.length) {
+    if (a === 'join-now') {
+      const input = $('#idText')
+      const keep = $('input[type=checkbox]').checked
+      if (input.value !== input.defaultValue) {
+        welcome(true, input.value)
+        $('input[type=checkbox]').checked = keep
+        return
+      }
+      return enter(
+        input.value.trim().normalize('NFKC').normalize('NFC'),
+        keep,
+        true,
+      )
+    }
     if (a === 'signin' || a === 'signup') {
       const keep = $('input[type=checkbox]')?.checked
       welcome(a === 'signup', $('#idText')?.value || '')
@@ -1258,7 +1334,7 @@ async function handle(act) {
       )
   }
   if (a === 'review') return start(miss())
-  if (a === 'quick') return start(five())
+  if (a === 'quick') return start(onePerLecture(id))
   if (a === 'part') return go('bank', { part: id })
   if (a === 'target') {
     const candidates = state.personal ? variants() : deck.filter((q) => q.added)
