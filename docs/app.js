@@ -9,8 +9,8 @@ import {
   state,
   saveRun,
   readRun,
-  bindLocalAlias,
-} from './store.js?v=5'
+  bindAlias,
+} from './store.js?v=6'
 const $ = (s) => document.querySelector(s),
   m = $('main'),
   pop = $('dialog')
@@ -81,9 +81,15 @@ function modal(s) {
 const errors = {
   format: '한글, 영문, 숫자, 하이픈, 밑줄로 1~32자를 입력해 주세요.',
   unknown:
-    '등록되지 않은 아이디예요. 아래에서 이 아이디로 새 연습방을 만들 수 있어요.',
+    '등록된 아이디를 찾지 못했어요. 기존 개인방이라면 원래 기기에서 먼저 ‘모든 기기에서 사용’을 눌러 주세요. 새로 가입하면 별도 연습방이 생겨요.',
   taken: '이미 등록된 아이디예요. 본인 아이디라면 로그인하세요.',
   reserved: '다른 아이디를 사용해 주세요.',
+  linkError:
+    '개인방 연결을 확인하지 못했어요. 새로 가입하지 말고 잠시 후 다시 로그인하세요.',
+  linkPending:
+    '일부 서버에만 등록됐을 수 있어요. 같은 아이디로 모든 기기에서 사용을 다시 눌러 주세요.',
+  conflict:
+    '개인방과 연습방 정보가 겹쳐요. 기존 개인 링크로 접속해서 다른 아이디를 등록하세요.',
   unreachable:
     '동기화 서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요.',
   fetch: '자료를 불러오지 못했어요. 연결을 확인한 뒤 다시 시도하세요.',
@@ -93,7 +99,7 @@ function welcome(signup = false, value = '', reason = '') {
   const title = signup ? '새 연습방 만들기' : '시스템프로그래밍'
   const undo = reason === 'unknown' || reason === 'taken'
   const warn =
-    '아이디만으로 로그인해요. 다른 사람도 아이디를 알면 기록을 보고 바꿀 수 있어요. 실명 대신 추측하기 어려운 아이디를 쓰세요.'
+    '아이디만으로 로그인해요. 아이디를 알면 다른 사람도 자료를 보고 기록을 바꿀 수 있어요. 실명 대신 추측하기 어려운 아이디를 쓰세요.'
   m.innerHTML =
     '<section class="gate"><div class="splash"><img src="terminal.svg" alt=""><div class="kicker">SYSTEM PROGRAMMING</div><h2>한 문제씩 풀고,<br>틀린 문제는 한곳에서.</h2><p>13~21강　/　295개 학습 항목</p></div>' +
     '<div class="auth"><div class="auth-tabs">' +
@@ -104,8 +110,8 @@ function welcome(signup = false, value = '', reason = '') {
     title +
     '</h1><p>' +
     (signup
-      ? '아이디만 정하면 연습 문제와 카드 295개를 풀 수 있어요. 기존 기출 원문과 오답은 개인 링크로 열어 주세요.'
-      : '한글 아이디로 로그인하세요. 처음 쓰는 아이디라면 입력한 이름으로 바로 가입할 수 있어요.') +
+      ? '가입하면 연습 문제와 카드 295개가 있는 새 연습방이 생겨요. 기존 개인방의 원문과 기록을 보려면 등록한 아이디로 로그인하세요.'
+      : '등록한 한글 아이디로 로그인하세요. 개인방에서 등록한 아이디는 새 폰에서도 그대로 쓸 수 있어요.') +
     '</p>' +
     '<form><label for="idText">아이디</label><div class="inputwrap"><input id="idText" name="studyID" type="text" aria-label="아이디" placeholder="한글, 영문, 숫자 사용 가능" maxlength="128" required autocomplete="off" autocapitalize="none" spellcheck="false" value="' +
     esc(value) +
@@ -214,27 +220,64 @@ async function enter(secret, keep = false, signup = false, fromLink = false) {
   }
 }
 function aliasForm() {
+  const linked = state.mobile && state.name
   modal(
-    '<small>개인 공부방</small><h2>한글 아이디 설정</h2><p>기존 기출 원문과 오답 기록을 그대로 이용합니다. 이 브라우저에서 사용할 짧은 아이디를 정하세요.</p><form id="alias"><input type="text" id="nickname" required maxlength="32" aria-label="한글 아이디" placeholder="새 아이디" autocomplete="off" autocapitalize="none"><p class="alert" role="alert"></p><button class="primary">아이디 저장</button></form><p class="caption">다른 기기에서는 개인 링크나 QR로 한 번 연결한 뒤 그 기기에서도 아이디를 지정하세요. 원본 자료와 개인 기록은 일반 가입자에게 보이지 않습니다.</p>' +
+    '<small>개인 공부방</small><h2>모든 기기에서 아이디로 로그인</h2><p>' +
+      (linked
+        ? '이 아이디는 새 기기에서도 바로 쓸 수 있어요. 다른 아이디를 추가해도 이전에 등록한 아이디는 계속 유효해요.'
+        : state.name
+          ? '이 브라우저에서 쓰던 아이디를 그대로 등록할 수 있어요.'
+          : '기출 원문과 오답 기록을 열 한글 아이디를 정하세요.') +
+      ' 폰에서 사이트를 열고 같은 아이디로 로그인하면 돼요. QR이나 회원가입은 필요 없어요.</p>' +
+      '<form id="alias"><label for="nickname">개인 아이디</label><div class="name-row"><input type="text" id="nickname" required maxlength="32" aria-label="한글 아이디" placeholder="한글, 영문, 숫자 사용 가능" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"><button type="button" class="link" id="suggest">아이디 추천</button></div>' +
+      '<p class="alias-warning"><b>이 아이디가 비밀번호 역할을 해요.</b> 아이디를 알거나 맞힌 사람도 원문을 보고 기록을 바꿀 수 있어요. 실명과 짧은 닉네임은 피하세요. 등록하면 암호화한 접속 정보가 공개 동기화 서버에 저장돼요. 이전 사본은 남을 수 있어요.</p>' +
+      '<p class="alert" role="alert"></p><button class="primary" type="submit">모든 기기에서 사용</button>' +
+      (!linked
+        ? '<button id="onlyHere" type="submit" class="white">이 브라우저에서만 사용</button>'
+        : '') +
+      '</form>' +
       btn('later', '지금은 건너뛰기', 'link'),
   )
-  $('#alias').onsubmit = async (e) => {
+  const form = $('#alias'),
+    input = $('#nickname')
+  input.value = state.name || ''
+  $('#suggest').onclick = () => {
+    const rnd = crypto.getRandomValues(new Uint32Array(9))
+    input.value = Array.from(rnd, (n) =>
+      String.fromCharCode(0xac00 + (n % 11172)),
+    ).join('')
+    input.focus()
+  }
+  form.onsubmit = async (e) => {
     e.preventDefault()
-    const form = e.target
-    const submit = form.querySelector('button')
+    const submit = e.submitter || form.querySelector('.primary')
     if (submit.disabled) return
-    submit.disabled = true
-    submit.textContent = '확인 중…'
+    const portable = submit.id !== 'onlyHere'
+    const text = submit.textContent
+    form.querySelectorAll('button').forEach((b) => (b.disabled = true))
+    input.readOnly = true
+    form.querySelector('.alert').textContent = ''
+    submit.textContent = '등록 확인 중…'
     try {
-      keyText = await bindLocalAlias($('#nickname').value)
+      keyText = await bindAlias(input.value, portable)
       if (pop.open && form.isConnected) pop.close()
-      toast('이제 이 브라우저에서 한글 아이디로 로그인하세요.')
+      if (route === 'home') home()
+      toast(
+        state.mobile
+          ? '등록 완료! 폰에서도 같은 아이디로 로그인하세요.'
+          : '이 브라우저에만 아이디를 저장했어요.',
+      )
+      sync()
     } catch (err) {
       form.querySelector('.alert').textContent =
-        errors[err.message] || '설정하지 못했어요. 다시 시도하세요.'
+        err.message === 'taken'
+          ? '다른 공부방에서 쓰는 아이디예요. 기록을 합치지 않고 그대로 두었어요. 다른 아이디를 입력하세요.'
+          : errors[err.message] ||
+            '등록을 확인하지 못했어요. 같은 아이디로 다시 시도하세요.'
     } finally {
-      submit.disabled = false
-      submit.textContent = '아이디 저장'
+      input.readOnly = false
+      form.querySelectorAll('button').forEach((b) => (b.disabled = false))
+      submit.textContent = text
     }
   }
 }
@@ -470,9 +513,15 @@ function home() {
         btn('resume', '이어 풀기 →', 'link') +
         '</div>'
       : '') +
-    (state.personal && !state.name
+    (state.personal && !state.mobile
       ? '<div class="aliasTip">' +
-        btn('alias', '기존 기록에 한글 아이디 연결 →', 'link') +
+        btn(
+          'alias',
+          state.name
+            ? '이 아이디로 폰에서도 로그인하기 →'
+            : '개인방에 한글 아이디 등록하기 →',
+          'link',
+        ) +
         '</div>'
       : '') +
     '<div class="progress"><div><b>사이트 풀이 기록</b><span>제출 ' +
@@ -1135,7 +1184,9 @@ function account() {
       '</p>' +
       '<p>' +
       (personal
-        ? '기존 개인 자료가 연결됐어요. 다른 기기에서는 개인 링크나 QR로 연결하세요.'
+        ? state.mobile
+          ? '새 폰에서도 같은 아이디로 로그인하면 기출 원문과 동기화한 기록이 열려요.'
+          : '한글 아이디를 등록하면 새 폰에서도 QR 없이 원문과 기록을 열 수 있어요.'
         : '다른 기기에서도 같은 아이디를 입력하면 풀이와 별표를 불러와요. 아이디를 아는 사람은 이 기록을 열 수 있어요.') +
       '</p>' +
       '<div class="buttons">' +
@@ -1144,7 +1195,7 @@ function account() {
       (personal
         ? btn(
             'alias',
-            state.name ? '한글 아이디 변경' : '한글 아이디 설정',
+            state.mobile ? '기기 공용 아이디 관리' : '한글 아이디 등록',
             'white',
           )
         : '') +

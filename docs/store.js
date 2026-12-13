@@ -22,11 +22,11 @@ export function all() {
 export async function asset(id) {
   if (!/^[a-z]+\d*$/.test(id)) throw Error('asset')
   if (!state.personal && id === 'notes') {
-    const r = await fetch('practice.pdf?v=5')
+    const r = await fetch('practice.pdf?v=6')
     if (!r.ok) throw Error('fetch')
     return r.arrayBuffer()
   }
-  const response = await fetch(id + '.bin?v=5', { cache: 'no-cache' })
+  const response = await fetch(id + '.bin?v=6', { cache: 'no-cache' })
   if (!response.ok) throw Error('fetch')
   return open(id, new Uint8Array(await response.arrayBuffer()))
 }
@@ -120,24 +120,174 @@ async function oldKey(secret) {
     if (e.name !== 'OperationError') throw e
   }
 }
-async function resolve(secret) {
+// The sign-in record has its own address inside the chosen ID's namespace.
+// It never belongs to the private room's study log, backup or sync queue.
+const mobileSlot = '00000000-0000-4000-8000-000000000002'
+const mobileScope = (ns) => 'sp-recall:personal-login:v1:' + ns
+async function unwrap(raw, data, scope) {
+  const bytes = buf(data)
+  if (bytes.length !== 60) throw Error('linkError')
+  const material = await crypto.subtle.decrypt(
+    {
+      name: 'AES-GCM',
+      iv: bytes.slice(0, 12),
+      additionalData: enc.encode(scope),
+    },
+    await cipherKey(raw),
+    bytes.slice(12),
+  )
+  return new Uint8Array(material)
+}
+async function wrap(raw, material, scope) {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const data = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: enc.encode(scope) },
+    await cipherKey(raw),
+    material,
+  )
+  return btoa(str(iv) + str(new Uint8Array(data)))
+}
+const same = (a, b) => a?.length === b?.length && a.every((v, i) => v === b[i])
+async function inspectName(raw, ns) {
+  // Look up the alias without changing the logged-in room's identity.
+  const sk = await signingKey(raw),
+    author = getPublicKey(sk)
+  const filter = { authors: [author], kinds: [30078], limit: 2 }
+  const results = await Promise.allSettled(
+    relays.map((url) => relay(url, filter, [], author, true)),
+  )
+  const active = results.filter((r) => r.status === 'fulfilled')
+  if (results.some((r) => r.reason?.message === 'linkError'))
+    throw Error('linkError')
+  const rows = active.flatMap((r) => r.value)
+  const links = rows.filter((x) => x.tags[0][1] === mobileSlot)
+  const practice = rows.length > links.length
+  if (links.length && practice) throw Error('conflict')
+  if (!rows.length && active.length < 2) throw Error('unreachable')
+  let material = null
+  for (const row of links) {
+    let decoded
+    try {
+      decoded = await unwrap(raw, row.content, mobileScope(ns))
+    } catch {
+      throw Error('linkError')
+    }
+    if (material && !same(material, decoded)) throw Error('conflict')
+    material = decoded
+  }
+  return { sk, author, practice, material, links, active: active.length }
+}
+async function resolve(secret, signup) {
   let raw = await oldKey(secret)
   if (raw) return { raw, personal: true }
   const name = normalized(secret)
   raw = await derive(name)
   const ns = await namespace(raw)
-  const sealed = localStorage[aliasKey(ns)]
-  if (sealed) {
-    const b = buf(sealed)
-    const data = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: b.slice(0, 12), additionalData: enc.encode(ns) },
-      await cipherKey(raw),
-      b.slice(12),
-    )
-    return { raw: new Uint8Array(data), personal: true, name }
+  const cached = localStorage[aliasKey(ns)]
+  if (cached) {
+    try {
+      return { raw: await unwrap(raw, cached, ns), personal: true, name }
+    } catch {
+      throw Error('linkError')
+    }
   }
-  return { raw, name, personal: false }
+  const local = Object.keys(localStorage).some((k) => k.startsWith(ns))
+  if (local) return { raw, name, personal: false }
+  const account = await inspectName(raw, ns)
+  if (account.material) {
+    if (signup) throw Error('taken')
+    return { raw: account.material, name, personal: true, remote: true }
+  }
+  if (account.practice && signup) throw Error('taken')
+  if (!account.practice && !signup) throw Error('unknown')
+  return { raw, name, personal: false, empty: !account.practice }
 }
+async function cacheName(name, ns, mobile) {
+  localStorage['spr-alias-name'] = await seal('local-alias', {
+    name,
+    ns,
+    mobile,
+  })
+  state.name = name
+  state.mobile = mobile
+}
+export async function bindAlias(text, portable = false) {
+  if (!loaded || !state.personal) throw Error('private')
+  const name = normalized(text)
+  if (await oldKey(name)) throw Error('reserved')
+  const raw = await derive(name),
+    ns = await namespace(raw)
+  const cached = localStorage[aliasKey(ns)]
+  const material = await identity(state.legacy)
+  if (Object.keys(localStorage).some((k) => k.startsWith(ns)))
+    throw Error('taken')
+  if (cached && !same(await unwrap(raw, cached, ns), material))
+    throw Error('taken')
+  const info = await inspectName(raw, ns)
+  if (info.practice || (info.material && !same(info.material, material)))
+    throw Error('taken')
+  if (portable) {
+    if (info.active < 2) throw Error('unreachable')
+    // A retry after a partial write repairs the same signed event.
+    const existing = info.links.sort(
+      (a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id),
+    )[0]
+    const record =
+      existing ||
+      finalizeEvent(
+        {
+          kind: 30078,
+          created_at: Math.floor(Date.now() / 1000),
+          tags: [['d', mobileSlot]],
+          content: await wrap(raw, material, mobileScope(ns)),
+        },
+        info.sk,
+      )
+    const filter = {
+      authors: [info.author],
+      kinds: [30078],
+      '#d': [mobileSlot],
+      limit: 1,
+    }
+    const matches = (items) =>
+      items.some(
+        (x) =>
+          x.id === record.id &&
+          x.content === record.content &&
+          x.tags[0][1] === mobileSlot,
+      )
+    const results = await Promise.allSettled(
+      relays.map(async (url) => {
+        try {
+          if (
+            !existing ||
+            !matches(await relay(url, filter, [], info.author, true))
+          )
+            await relay(url, filter, [record], info.author, true)
+        } catch {
+          /* A missing acknowledgement is not a readback. */
+        }
+        const fresh = await relay(url, filter, [], info.author, true)
+        return matches(fresh)
+      }),
+    )
+    const copies = results.filter(
+      (r) => r.status === 'fulfilled' && r.value,
+    ).length
+    if (copies < 2) throw Error('linkPending')
+  }
+  const old = localStorage['spr-alias-name']
+  localStorage[aliasKey(ns)] = await wrap(raw, material, ns)
+  await cacheName(name, ns, portable || !!info.material)
+  if (old) {
+    try {
+      const prev = JSON.parse(dec.decode(await open('local-alias', buf(old))))
+      if (prev.ns !== ns) localStorage.removeItem(aliasKey(prev.ns))
+    } catch {}
+  }
+  return name
+}
+
 async function lookup() {
   // The profile is an ordinary authenticated encrypted event, never an ID in plaintext.
   const results = await Promise.allSettled(relays.map(pull))
@@ -152,50 +302,12 @@ async function createProfile() {
   localStorage.setItem(id, await seal(id, row))
   logs.set(profile, row)
 }
-export async function bindLocalAlias(text) {
-  if (!state.personal) throw Error('private')
-  const name = normalized(text)
-  if (name === state.name) return name
-  if (await oldKey(name)) throw Error('reserved')
-  const raw = await derive(name),
-    ns = await namespace(raw),
-    id = aliasKey(ns)
-  if (
-    localStorage[id] ||
-    Object.keys(localStorage).some((k) => k.startsWith(ns))
-  )
-    throw Error('taken')
-  const sk = await signingKey(raw),
-    addr = getPublicKey(sk)
-  const requests = await Promise.allSettled(
-    relays.map((url) =>
-      relay(url, { authors: [addr], kinds: [30078], limit: 1 }, [], addr),
-    ),
-  )
-  if (requests.some((r) => r.value?.length)) throw Error('taken')
-  if (requests.filter((r) => r.status === 'fulfilled').length < 2)
-    throw Error('unreachable')
-  const iv = crypto.getRandomValues(new Uint8Array(12))
-  const data = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: enc.encode(ns) },
-    await cipherKey(raw),
-    await identity(state.legacy),
-  )
-  localStorage[id] = btoa(str(iv) + str(new Uint8Array(data)))
-  const old = localStorage['spr-alias-name']
-  localStorage['spr-alias-name'] = await seal('local-alias', { name, ns })
-  if (old) {
-    try {
-      const prev = JSON.parse(dec.decode(await open('local-alias', buf(old))))
-      if (prev.ns !== ns) localStorage.removeItem(aliasKey(prev.ns))
-    } catch {}
-  }
-  state.name = name
-  return name
-}
 export async function unlock(secret, signup = false) {
   if (loaded) throw Error('session')
-  const { raw, name, personal } = await resolve(secret.trim())
+  const { raw, name, personal, remote, empty } = await resolve(
+    secret.trim(),
+    signup,
+  )
   if (signup && personal) throw Error('taken')
   logs.clear()
   peers.clear()
@@ -215,24 +327,32 @@ export async function unlock(secret, signup = false) {
   state.personal = personal
   state.legacy = ''
   state.name = name || ''
+  state.mobile = false
   let deck
   if (personal) {
     deck = JSON.parse(dec.decode(await asset('deck')))
     state.legacy = dec.decode(await asset('userid'))
-    if (!name && localStorage['spr-alias-name']) {
+    if (remote) {
+      const aliasNS = await namespace(await derive(name))
+      await cacheName(name, aliasNS, true)
+    } else if (localStorage['spr-alias-name']) {
       try {
-        state.name = JSON.parse(
+        const record = JSON.parse(
           dec.decode(
             await open('local-alias', buf(localStorage['spr-alias-name'])),
           ),
-        ).name
+        )
+        if (!name || name === record.name) {
+          state.name = record.name
+          state.mobile = Boolean(record.mobile)
+        }
       } catch {}
     }
   } else {
-    const exists = logs.size > 0 || (await lookup())
+    const exists = logs.size > 0 || (!empty && (await lookup()))
     if (exists && signup) throw Error('taken')
     if (!exists && !signup) throw Error('unknown')
-    const res = await fetch('practice.json?v=5', { cache: 'no-cache' })
+    const res = await fetch('practice.json?v=6', { cache: 'no-cache' })
     if (!res.ok) throw Error('fetch')
     deck = await res.json()
     if (!logs.has(profile)) await createProfile()
@@ -376,20 +496,20 @@ function notify(status) {
 }
 const seen = new Map()
 const peers = new Map()
-function relay(url, filter, batch = [], author = pub) {
+function relay(url, filter, batch = [], author = pub, strict = false) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url),
       rows = [],
       sub = crypto.randomUUID()
     const timer = setTimeout(() => finish(false), 5200)
     let ended = false
-    function finish(ok) {
+    function finish(ok, reason = 'offline') {
       if (ended) return
       ended = true
       clearTimeout(timer)
       ws.close()
       if (ok) resolve(rows)
-      else reject(Error('offline'))
+      else reject(Error(reason))
     }
     ws.onclose = ws.onerror = () => finish(false)
     ws.onopen = () => {
@@ -401,6 +521,7 @@ function relay(url, filter, batch = [], author = pub) {
       try {
         const [op, id, ev] = JSON.parse(m.data)
         if (op === 'OK' && batch.some((x) => x.id === id)) {
+          if (ev !== true) return finish(false)
           acks.add(id)
           if (acks.size === batch.length)
             ws.send(JSON.stringify(['REQ', sub, filter]))
@@ -408,6 +529,21 @@ function relay(url, filter, batch = [], author = pub) {
         if (id !== sub) return
         if (op === 'EOSE') finish(true)
         if (op === 'CLOSED') finish(false)
+        if (strict && op === 'EVENT') {
+          if (
+            ev?.kind !== 30078 ||
+            ev.pubkey !== author ||
+            typeof ev.content !== 'string' ||
+            ev.content.length >= 40000 ||
+            ev.tags?.[0]?.[0] !== 'd' ||
+            !/^[a-f0-9-]{36}$/.test(ev.tags[0][1]) ||
+            (filter['#d'] && !filter['#d'].includes(ev.tags[0][1])) ||
+            !verifyEvent(ev)
+          )
+            return finish(false, 'linkError')
+          rows.push(ev)
+          return
+        }
         if (
           op === 'EVENT' &&
           ev.kind === 30078 &&
@@ -424,7 +560,9 @@ function relay(url, filter, batch = [], author = pub) {
           )
             rows.push(ev)
         }
-      } catch {}
+      } catch {
+        if (strict) finish(false, 'linkError')
+      }
     }
   })
 }
@@ -442,6 +580,7 @@ async function pull(url) {
     for (const ev of events) {
       const uid = ev.tags[0][1],
         id = space + uid
+      if (uid === mobileSlot) throw Error('conflict')
       if (localStorage.getItem(id) === null) {
         await absorb(id, ev.content)
         localStorage.setItem(id, ev.content)

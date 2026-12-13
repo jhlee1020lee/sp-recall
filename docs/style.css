@@ -1718,3 +1718,41 @@ article p {
     font-size: max(16px, calc(var(--reading) - 2px));
   }
 }
+
+#alias label {
+  display: block;
+  font-size: 14px;
+  margin: 15px 0 4px;
+  font-weight: 650;
+}
+#alias .name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#alias .name-row input {
+  flex: 1;
+  width: 0;
+}
+#alias #suggest {
+  white-space: nowrap;
+  margin: 0;
+  font-size: 14px;
+}
+#alias .alias-warning {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #52627b;
+  word-break: keep-all;
+}
+#alias .alias-warning b {
+  color: #263f6a;
+}
+#alias button[type='submit'] {
+  display: block;
+  width: 100%;
+  margin: 9px 0;
+}
+#alias input:read-only {
+  opacity: 0.75;
+}
