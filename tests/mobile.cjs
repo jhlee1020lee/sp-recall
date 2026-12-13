@@ -139,7 +139,7 @@ async function auth(p, val) {
 async function settled(p, tag) {
   try {
     await p.evaluate(async () => {
-      window.testStore = await import('./store.js?v=6')
+      window.testStore = await import('./store.js?v=7')
     })
     await p.waitForFunction(
       (t) => {

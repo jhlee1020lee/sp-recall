@@ -1,3 +1,4 @@
+import { modelName } from './grader.js?v=2'
 const grades = ['정답', '부분', '오답']
 const results = [...grades, '해설']
 const isCard = (q) => q?.kind === '플래시카드'
@@ -164,6 +165,23 @@ function activity(lines, i) {
     )
     block(lines, '복습 메모', r.memo)
     if (r.ai && !reveal) {
+      if (r.firstAI) {
+        lines.push(
+          '',
+          '첫 채점　' + modelName(r.firstAI) + '　' + r.firstAI.score + '/100',
+        )
+        block(lines, '첫 채점에서 맞은 부분', r.firstAI.good)
+        block(lines, '첫 채점에서 감점한 이유', r.firstAI.missing)
+        block(lines, '첫 해설', r.firstAI.explanation)
+        block(lines, '첫 예시 답안', r.firstAI.example)
+        lines.push(
+          '',
+          time(r.reviewTime) +
+            ' / 같은 답안 재검토 / ' +
+            modelName(r.ai) +
+            ' / 아래 점수를 최종 결과에 반영',
+        )
+      } else if (r.ai.model) lines.push('', '채점 모델　' + modelName(r.ai))
       const { score, good, missing, explanation, example } = r.ai
       if (Number.isFinite(score) && score >= 0 && score <= 100)
         lines.push('', 'AI 점수 ' + score + '/100')

@@ -1825,3 +1825,34 @@ article p {
     flex: 1 0 100%;
   }
 }
+
+.grade-heading .model-name {
+  display: block;
+  margin-top: 2px;
+  font-weight: 600;
+}
+.review-tools,
+.first-grade {
+  margin: 12px 0 20px;
+}
+.review-tools button {
+  color: var(--blue);
+  max-width: 100%;
+  white-space: normal;
+}
+.review-tools button:disabled {
+  opacity: 0.65;
+}
+.review-tools .caption,
+.sheet .review-tools .caption {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 8px 0;
+  line-height: 1.5;
+}
+.review-tools .caption.alert {
+  color: #993a2e;
+}
+.first-grade .grade-report {
+  padding: 12px;
+}

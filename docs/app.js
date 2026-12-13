@@ -1,5 +1,11 @@
-import { studyLog } from './study-log.js?v=1'
-import { requestGrade, validGrade } from './grader.js?v=1'
+import { studyLog } from './study-log.js?v=2'
+import {
+  requestGrade,
+  validGrade,
+  modelName,
+  withReviews,
+  aiMark,
+} from './grader.js?v=2'
 import {
   unlock,
   identity,
@@ -13,7 +19,7 @@ import {
   saveRun,
   readRun,
   bindAlias,
-} from './store.js?v=6'
+} from './store.js?v=7'
 const $ = (s) => document.querySelector(s),
   m = $('main'),
   pop = $('dialog')
@@ -311,7 +317,8 @@ function update() {
       { history: [], status: q.prior, ever: !!q.prior, saved: false },
     ]),
   )
-  for (const r of all()) {
+  const items = withReviews(all())
+  for (const r of items) {
     const a = view[r.id]
     if (!a || r.type === 'profile') continue
     if (r.type === 'pin') a.saved = r.value
@@ -321,6 +328,18 @@ function update() {
       if (r.result !== '해설') a.answered = true
       if (r.result !== '정답') a.ever = true
     }
+  }
+  const revisions = new Map(
+    items.filter((r) => r.firstAI).map((r) => [r.uid, r]),
+  )
+  for (const slot of round) {
+    const record = revisions.get(slot.uid)
+    if (record)
+      Object.assign(slot, {
+        result: record.result,
+        ai: record.ai,
+        firstAI: record.firstAI,
+      })
   }
   for (const a of Object.values(view)) {
     a.need = !!a.status && a.status !== '정답'
@@ -790,7 +809,9 @@ function list() {
 function history(q) {
   const a = stat(q)
   modal(
-    '<small>' +
+    '<small data-history="' +
+      esc(q.id) +
+      '">' +
       q.id +
       '　' +
       esc(q.kind) +
@@ -812,7 +833,7 @@ function history(q) {
             '<p>' +
             esc(r.answer || '답안 없음') +
             '</p>' +
-            feedback(r.ai) +
+            reports(r) +
             (r.memo ? '<p>메모　' + esc(r.memo) + '</p>' : '') +
             '</section>',
         )
@@ -967,10 +988,14 @@ function readable(text) {
   flush()
   return blocks.join('')
 }
-function feedback(ai) {
+function feedback(ai, kind = 'AI 채점') {
   if (!validGrade(ai)) return ''
   return (
-    '<section class="grade-report"><div class="grade-heading"><b>AI 채점</b><strong>' +
+    '<section class="grade-report"><div class="grade-heading"><b>' +
+    esc(kind) +
+    '<small class="model-name">' +
+    esc(modelName(ai)) +
+    '</small></b><strong>' +
     ai.score +
     '<small> / 100</small></strong></div>' +
     [
@@ -988,7 +1013,86 @@ function feedback(ai) {
     '<small>연습용 점수예요. 아래 참고 해설과 비교해 보세요.</small></section>'
   )
 }
+function reports(record) {
+  const first = record.firstAI
+  if (first)
+    return (
+      feedback(record.ai, '재검토 결과') +
+      '<details class="first-grade"><summary>첫 채점 보기　' +
+      esc(modelName(first)) +
+      '　' +
+      first.score +
+      '점</summary>' +
+      feedback(first, '첫 채점') +
+      '</details>'
+    )
+  const allow =
+    state.personal &&
+    record.uid &&
+    record.result === '부분' &&
+    validGrade(record.ai) &&
+    record.ai.score > 0 &&
+    record.ai.score < 100
+  return (
+    feedback(record.ai) +
+    (allow
+      ? '<div class="review-tools">' +
+        btn('recheck:' + record.uid, 'GPT-6.3 Astra로 재검토', 'white') +
+        '<p class="caption" role="status">같은 답안을 다시 채점해요. 추가 비용이 들며 점수는 오르거나 내려갈 수 있어요.</p></div>'
+      : '')
+  )
+}
+async function recheck(uid, button) {
+  if (!state.personal || busy || !button) return
+  const row = withReviews(all()).find(
+    (r) => r.uid === uid && r.type === 'attempt',
+  )
+  if (
+    !row ||
+    row.firstAI ||
+    row.result !== '부분' ||
+    !validGrade(row.ai) ||
+    !row.answer ||
+    !by[row.id]
+  )
+    return
+  const q = by[row.id],
+    status = button.parentElement.querySelector('[role=status]')
+  const dialog = pop.open
+  busy = true
+  button.disabled = true
+  status.textContent = '채점 PC에 연결하고 있어요.'
+  try {
+    const ai = await requestGrade(
+      await identity(state.legacy),
+      q,
+      row.answer,
+      () => {
+        status.textContent =
+          'GPT-6.3 Astra가 같은 답안을 독립적으로 검토하고 있어요.'
+      },
+      true,
+    )
+    if (!withReviews(all()).find((r) => r.uid === uid)?.firstAI)
+      await save({ type: 'review', target: uid, id: q.id, ai })
+    update()
+    if (route === 'play' && phase === 'graded' && round.at(-1)?.uid === uid)
+      exercise()
+    else if (route === 'end') finish()
+    else if (route !== 'play') render()
+    if (dialog && pop.open) history(q)
+  } catch (err) {
+    status.textContent =
+      (gradeErrors[err.message] || '재검토 결과를 저장하지 못했어요.') +
+      ' 첫 채점은 그대로예요.'
+    status.classList.add('alert')
+  } finally {
+    busy = false
+    button.disabled = false
+  }
+}
 const gradeErrors = {
+  notPartial: '이 답안의 부분 점수 기록을 채점 PC에서 찾지 못했어요.',
   offline:
     '채점 PC에 연결되지 않아요. PC에서 ‘AI 채점 켜기’를 실행하고 다시 시도하세요.',
   budget: '이 채점 프로그램의 사용 한도에 도달했어요.',
@@ -1017,6 +1121,7 @@ async function evaluateAnswer(q) {
   box.readOnly = true
   button.disabled = true
   button.textContent = '연결 중…'
+  status.classList.remove('alert')
   status.textContent = '채점 PC에 연결하고 있어요.'
   let ai
   try {
@@ -1036,11 +1141,7 @@ async function evaluateAnswer(q) {
     button.disabled = false
     button.textContent = 'AI 채점 및 해설'
   }
-  if (ai)
-    return grade(
-      ai.score === 100 ? '정답' : ai.score === 0 ? '오답' : '부분',
-      ai,
-    )
+  if (ai) return grade(aiMark(ai.score), ai)
 }
 function exercise() {
   const q = queue[pos],
@@ -1112,7 +1213,7 @@ function exercise() {
       ? '<textarea maxlength="6000" id="answer" placeholder="영어나 한국어로 답안을 적어 보세요. 손으로 풀었다면 핵심 결론을 적어도 돼요." aria-label="답안"></textarea>'
       : '') +
     (ask && canGrade
-      ? '<p class="caption ai-status" role="status" id="aiStatus">AI 채점을 누르면 문제와 참고 해설, 내 답안을 OpenAI로 보내요. 채점 PC가 켜져 있어야 해요.</p>'
+      ? '<p class="caption ai-status" role="status" id="aiStatus">문제와 참고 해설, 답안을 OpenAI로 보내요. 일반 문제는 GPT-6.2 Sol, 복잡한 실행 순서와 동기화 문제는 GPT-6.3 Astra가 채점해요. 채점 PC가 켜져 있어야 해요.</p>'
       : '') +
     (ask
       ? '<div class="buttons">' +
@@ -1141,7 +1242,7 @@ function exercise() {
         (q.opts
           ? '<b>정답　' + 'ABCD'[q.ans] + '. ' + esc(q.opts[q.ans]) + '</b>'
           : '') +
-        (answered && r.ai ? feedback(r.ai) + '<b>참고 해설</b>' : '') +
+        (answered && r.ai ? reports(r) + '<b>참고 해설</b>' : '') +
         '<p class="explanation">' +
         esc(q.why) +
         '</p>' +
@@ -1208,7 +1309,7 @@ async function grade(result, ai) {
   busy = true
   const q = queue[pos]
   try {
-    await save({
+    const uid = await save({
       type: 'attempt',
       id: q.id,
       result,
@@ -1217,7 +1318,7 @@ async function grade(result, ai) {
       answer: draft,
       memo: $('#memo')?.value || '',
     })
-    round.push({ id: q.id, result, ...(ai ? { ai } : {}) })
+    round.push({ uid, id: q.id, result, ...(ai ? { ai } : {}) })
     phase = 'graded'
     update()
     exercise()
@@ -1342,7 +1443,9 @@ async function showQR() {
 const logButton = () =>
   btn('studylog', '공부 기록 다운로드 ↓', 'white studylog')
 function exportLog() {
-  const rows = all().filter((r) => r.type === 'pin' || r.type === 'attempt')
+  const rows = withReviews(all()).filter(
+    (r) => r.type === 'pin' || r.type === 'attempt',
+  )
   if (!rows.length)
     return toast(
       '이 기기에 저장된 풀이와 별표가 아직 없어요. 다른 기기에서 풀었다면 먼저 동기화하세요.',
@@ -1380,7 +1483,7 @@ function shuffle(items) {
   }
   return a
 }
-async function handle(act) {
+async function handle(act, button) {
   const [a, id] = act.split(':'),
     q = by[id],
     cur = queue[pos]
@@ -1406,6 +1509,7 @@ async function handle(act) {
     }
     return
   }
+  if (a === 'recheck') return recheck(id, button)
   if (a === 'studylog') return exportLog()
   if (a === 'alias') return aliasForm()
   if (a === 'later') {
@@ -1559,7 +1663,7 @@ async function handle(act) {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-go]')
   if (!b || busy) return
-  handle(b.dataset.go).catch(() =>
+  handle(b.dataset.go, b).catch(() =>
     toast('처리하지 못했어요. 연결과 브라우저 권한을 확인해 주세요.'),
   )
 })
@@ -1571,8 +1675,21 @@ addEventListener('cloud', () => {
   const n = all().length
   if (n === previousCount) return
   previousCount = n
-  if (route === 'play' && $('.path .star'))
+  if (route === 'play' && $('.path .star')) {
     $('.path .star').outerHTML = pinButton(queue[pos])
+    if (
+      !busy &&
+      phase === 'graded' &&
+      round.at(-1)?.firstAI &&
+      !$('#feedback .first-grade')
+    )
+      exercise()
+  }
+  if (!busy && route === 'end') finish()
+  if (!busy && pop.open) {
+    const q = by[pop.querySelector('[data-history]')?.dataset.history]
+    if (q && stat(q).history.some((r) => r.firstAI)) history(q)
+  }
   if (route === 'home') home()
   else if (
     ['bank', 'notes', 'cards'].includes(route) &&

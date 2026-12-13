@@ -120,11 +120,17 @@ export function eligible(q, answer) {
   )
 }
 
-export async function requestGrade(raw, q, answer, onReady = () => {}) {
+export async function requestGrade(
+  raw,
+  q,
+  answer,
+  onReady = () => {},
+  review = false,
+) {
   if (!eligible(q, answer)) throw Error('answer')
   const ch = await channel(raw),
     id = crypto.randomUUID(),
-    event = await ch.seal(0, id, { id: q.id, answer })
+    event = await ch.seal(0, id, { id: q.id, answer, review })
   return new Promise((resolve, reject) => {
     let done = false,
       ack = false
@@ -165,11 +171,55 @@ export async function requestGrade(raw, q, answer, onReady = () => {}) {
               onReady()
             } else if (body?.status === 'error')
               finish(body.error || 'unavailable')
-            else if (body?.status === 'ok' && validGrade(body.grade))
-              finish(null, body.grade)
+            else if (body?.status === 'ok' && validGrade(body.grade)) {
+              if (review && body.grade.model !== 'gpt-6.3-astra')
+                finish('unavailable')
+              else finish(null, body.grade)
+            }
           } catch {}
         }
       } catch {}
     }
   })
+}
+
+export const aiMark = (score) =>
+  score === 100 ? '정답' : score === 0 ? '오답' : '부분'
+export const modelName = (ai) =>
+  ({
+    'gpt-6.2-sol': 'GPT-6.2 Sol',
+    'gpt-6.3-astra': 'GPT-6.3 Astra',
+    'gpt-5.4-mini': 'GPT-5.4 mini',
+  })[ai?.model] || 'GPT-5.4 mini'
+
+// Retain the original encrypted attempt. Reviews may arrive first on a second device.
+export function withReviews(rows) {
+  const latest = new Map()
+  for (const r of rows)
+    if (
+      r.type === 'review' &&
+      r.ai?.model === 'gpt-6.3-astra' &&
+      validGrade(r.ai)
+    )
+      latest.set(r.target, r)
+  return rows
+    .filter((r) => r.type !== 'review')
+    .map((r) => {
+      const v = latest.get(r.uid)
+      if (
+        !v ||
+        r.type !== 'attempt' ||
+        r.id !== v.id ||
+        r.result !== '부분' ||
+        !validGrade(r.ai)
+      )
+        return r
+      return {
+        ...r,
+        firstAI: r.ai,
+        reviewTime: v.t,
+        ai: v.ai,
+        result: aiMark(v.ai.score),
+      }
+    })
 }

@@ -58,6 +58,11 @@ function valid(row) {
     Number.isFinite(row.t) &&
     ((row.type === 'profile' && row.uid === profile) ||
       (row.type === 'pin' && typeof row.value === 'boolean') ||
+      (row.type === 'review' &&
+        typeof row.target === 'string' &&
+        /^[a-f0-9-]{36}$/.test(row.target) &&
+        row.ai?.model === 'gpt-6.3-astra' &&
+        Number.isInteger(row.ai.score)) ||
       (row.type === 'attempt' &&
         ['오답', '정답', '부분', '해설'].includes(row.result)))
   )
@@ -377,6 +382,7 @@ export async function save(row) {
     clearTimeout(delay)
     delay = setTimeout(sync, 250)
   }
+  return uid
 }
 let order = 0
 export async function saveRun(id, data) {
