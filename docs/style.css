@@ -1756,3 +1756,72 @@ article p {
 #alias input:read-only {
   opacity: 0.75;
 }
+
+.export-line,
+.grade-heading {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.export-line {
+  margin: 16px 0 24px;
+}
+.export-line p {
+  font-size: 14px;
+  margin: 3px 0 0;
+  color: var(--muted);
+}
+.studylog {
+  color: var(--blue);
+  font-weight: 700;
+}
+.grade-report {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(14px, 3vw, 24px);
+  margin: 18px 0;
+}
+.grade-report > div + div {
+  margin-top: 16px;
+}
+.grade-heading {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--blue);
+}
+.grade-heading strong {
+  font-size: 26px;
+  line-height: 1;
+}
+.grade-report small {
+  font-size: 14px;
+  font-weight: normal;
+  color: var(--muted);
+}
+.grade-report div p,
+.sheet .grade-report div p {
+  margin: 4px 0 14px;
+  font-size: var(--reading, 18px);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-status {
+  margin: 8px 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.ai-status.alert {
+  color: #993a2e;
+}
+@media (max-width: 600px) {
+  .export-line .studylog,
+  .sheet [data-go='ai'] {
+    width: 100%;
+    flex: 1 0 100%;
+  }
+}

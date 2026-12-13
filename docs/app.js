@@ -1,5 +1,8 @@
+import { studyLog } from './study-log.js?v=1'
+import { requestGrade, validGrade } from './grader.js?v=1'
 import {
   unlock,
+  identity,
   asset,
   all,
   save,
@@ -314,7 +317,8 @@ function update() {
     if (r.type === 'pin') a.saved = r.value
     else if (marks.includes(r.result)) {
       a.history.push(r)
-      a.status = r.result
+      if (r.result !== '해설' || !a.answered) a.status = r.result
+      if (r.result !== '해설') a.answered = true
       if (r.result !== '정답') a.ever = true
     }
   }
@@ -535,6 +539,9 @@ function home() {
     ' / ' +
     deck.length +
     '</span></div>' +
+    '<section class="export-line"><div><b>ChatGPT로 복습하기</b><p>이 기기에 모인 답안, 채점 결과, 재풀이 기록과 메모를 한 파일로 받아요.</p></div>' +
+    logButton() +
+    '</section>' +
     '<section class="scope-bar" aria-label="범위별 연습"><b>범위별 연습</b>' +
     ['13~17강', '18~21강']
       .map((range) => {
@@ -692,6 +699,7 @@ function list() {
     ' <em>' +
     activeReview.length +
     '</em></h1></div><div class="buttons">' +
+    (notes ? logButton() : '') +
     (activeReview.length
       ? btn('mix', '랜덤 ' + Math.min(5, activeReview.length) + '개', 'white') +
         btn('all', '순서대로 풀기 →', 'primary')
@@ -804,6 +812,7 @@ function history(q) {
             '<p>' +
             esc(r.answer || '답안 없음') +
             '</p>' +
+            feedback(r.ai) +
             (r.memo ? '<p>메모　' + esc(r.memo) + '</p>' : '') +
             '</section>',
         )
@@ -958,6 +967,81 @@ function readable(text) {
   flush()
   return blocks.join('')
 }
+function feedback(ai) {
+  if (!validGrade(ai)) return ''
+  return (
+    '<section class="grade-report"><div class="grade-heading"><b>AI 채점</b><strong>' +
+    ai.score +
+    '<small> / 100</small></strong></div>' +
+    [
+      ['good', '잘한 점'],
+      ['missing', '보완할 점'],
+      ['explanation', '풀이 해설'],
+      ['example', '예시 답안'],
+    ]
+      .map(([k, title]) =>
+        ai[k].trim()
+          ? '<div><b>' + title + '</b><p>' + esc(ai[k]) + '</p></div>'
+          : '',
+      )
+      .join('') +
+    '<small>연습용 점수예요. 아래 참고 해설과 비교해 보세요.</small></section>'
+  )
+}
+const gradeErrors = {
+  offline:
+    '채점 PC에 연결되지 않아요. PC에서 ‘AI 채점 켜기’를 실행하고 다시 시도하세요.',
+  budget: '이 채점 프로그램의 사용 한도에 도달했어요.',
+  quota: 'OpenAI API 잔액이나 이용 한도를 확인하세요.',
+  rate: '요청이 많아요. 잠시 뒤 다시 시도하세요.',
+  busy: '다른 답안을 채점하고 있어요. 잠시 뒤 다시 시도하세요.',
+  auth: '채점 PC에서 OpenAI API 키를 확인해 주세요.',
+  model: '채점 모델을 사용할 수 없어요. 채점 PC에서 모델 설정을 확인하세요.',
+  timeout:
+    '채점 결과가 아직 도착하지 않았어요. 같은 답안으로 확인하면 저장된 결과를 불러와요.',
+  pending: '이 답안은 이전 요청의 결과를 확인하지 못해 중복 결제를 막았어요.',
+  review: '채점 근거가 부족해 점수를 매기지 않았어요. 참고 해설을 확인하세요.',
+  answer: '답안은 6,000자 이내로 적고 접속 링크나 인증 정보는 빼 주세요.',
+}
+async function evaluateAnswer(q) {
+  if (busy || !state.personal || q.opts || cards(q) || phase !== 'ask') return
+  const box = $('#answer'),
+    button = $('[data-go=ai]'),
+    status = $('#aiStatus')
+  draft = box.value.trim()
+  if (!draft) {
+    box.focus()
+    return toast('채점할 답안을 입력하세요.')
+  }
+  busy = true
+  box.readOnly = true
+  button.disabled = true
+  button.textContent = '연결 중…'
+  status.textContent = '채점 PC에 연결하고 있어요.'
+  let ai
+  try {
+    await storeRun()
+    ai = await requestGrade(await identity(state.legacy), q, draft, () => {
+      button.textContent = '채점 중…'
+      status.textContent = '답안과 참고 해설을 비교하고 있어요.'
+    })
+  } catch (err) {
+    status.textContent =
+      (gradeErrors[err.message] || '채점 결과를 받지 못했어요.') +
+      ' 답안은 그대로예요. 직접 비교할 수도 있어요.'
+    status.classList.add('alert')
+  } finally {
+    busy = false
+    box.readOnly = false
+    button.disabled = false
+    button.textContent = 'AI 채점 및 해설'
+  }
+  if (ai)
+    return grade(
+      ai.score === 100 ? '정답' : ai.score === 0 ? '오답' : '부분',
+      ai,
+    )
+}
 function exercise() {
   const q = queue[pos],
     a = stat(q),
@@ -965,6 +1049,7 @@ function exercise() {
     self = phase === 'self',
     answered = phase === 'graded'
   const show = q.opts || cards(q),
+    canGrade = state.personal && !show,
     r = round.at(-1)
   m.innerHTML =
     '<div class="path">' +
@@ -1026,16 +1111,22 @@ function exercise() {
     (ask && !show
       ? '<textarea maxlength="6000" id="answer" placeholder="영어나 한국어로 답안을 적어 보세요. 손으로 풀었다면 핵심 결론을 적어도 돼요." aria-label="답안"></textarea>'
       : '') +
+    (ask && canGrade
+      ? '<p class="caption ai-status" role="status" id="aiStatus">AI 채점을 누르면 문제와 참고 해설, 내 답안을 OpenAI로 보내요. 채점 PC가 켜져 있어야 해요.</p>'
+      : '') +
     (ask
       ? '<div class="buttons">' +
+        (canGrade ? btn('ai', 'AI 채점 및 해설', 'primary') : '') +
         btn(
           'submit',
           cards(q)
             ? '카드 뒤집기 ↻'
             : q.opts
               ? '채점하기'
-              : '답안 제출 후 비교',
-          'primary',
+              : canGrade
+                ? '직접 비교'
+                : '답안 제출 후 비교',
+          canGrade ? 'white' : 'primary',
         ) +
         (!cards(q) ? btn('reveal', '모르겠어요', 'white') : '') +
         '</div>'
@@ -1050,6 +1141,7 @@ function exercise() {
         (q.opts
           ? '<b>정답　' + 'ABCD'[q.ans] + '. ' + esc(q.opts[q.ans]) + '</b>'
           : '') +
+        (answered && r.ai ? feedback(r.ai) + '<b>참고 해설</b>' : '') +
         '<p class="explanation">' +
         esc(q.why) +
         '</p>' +
@@ -1111,7 +1203,7 @@ function exercise() {
   if ($('#memo')) $('#memo').oninput = storeRun
   if (!ask) $('#feedback').scrollIntoView({ block: 'start' })
 }
-async function grade(result) {
+async function grade(result, ai) {
   if (busy || phase === 'graded') return
   busy = true
   const q = queue[pos]
@@ -1120,10 +1212,12 @@ async function grade(result) {
       type: 'attempt',
       id: q.id,
       result,
+      method: ai ? 'ai' : q.opts ? 'choice' : 'self',
+      ...(ai ? { ai } : {}),
       answer: draft,
       memo: $('#memo')?.value || '',
     })
-    round.push({ id: q.id, result })
+    round.push({ id: q.id, result, ...(ai ? { ai } : {}) })
     phase = 'graded'
     update()
     exercise()
@@ -1157,6 +1251,7 @@ function finish() {
       ? btn('again', '다시 풀기 ' + bad.length + '개', 'primary')
       : '') +
     btn('notes', '오답노트', 'white') +
+    logButton() +
     (originView?.route && originView.route !== 'home'
       ? btn('return', '목록으로', 'link')
       : btn('home', '홈으로', 'link')) +
@@ -1207,6 +1302,7 @@ function account() {
       btn('copy', '로그인 링크 복사', 'white') +
       '</div><div id="qr"></div>' +
       '<hr><p class="caption">제출한 답안, 복습 메모와 별표만 동기화해요. 쓰던 답과 이어 풀기 위치는 이 기기에 남아요. 공개 Nostr 릴레이에 암호문을 보내며 공개키와 저장 시각은 보입니다. 장기 보관이 필요하면 백업하세요.</p><div class="buttons">' +
+      logButton() +
       btn('backup', '암호화 백업', 'link') +
       btn('import', '기록 복원', 'link') +
       btn('lock', '로그아웃', 'link') +
@@ -1243,11 +1339,37 @@ async function showQR() {
   })
 }
 
+const logButton = () =>
+  btn('studylog', '공부 기록 다운로드 ↓', 'white studylog')
+function exportLog() {
+  const rows = all().filter((r) => r.type === 'pin' || r.type === 'attempt')
+  if (!rows.length)
+    return toast(
+      '이 기기에 저장된 풀이와 별표가 아직 없어요. 다른 기기에서 풀었다면 먼저 동기화하세요.',
+    )
+  const now = new Date()
+  const stamp = new Date(now.getTime() + 9 * 3600000)
+    .toISOString()
+    .slice(0, 19)
+    .replaceAll(':', '')
+    .replace('T', '_')
+  let md = studyLog({ deck, rows, names, now })
+  md +=
+    '\n이 기기에 저장되거나 동기화된 기록만 포함했습니다. 작성 중인 답안은 제외했습니다.\n'
+  if (state.missing) md += '일부 저장된 기록을 불러오지 못했습니다.\n'
+  download(md, 'text/markdown;charset=utf-8', '시프_공부기록_' + stamp + '.md')
+  toast(
+    'ChatGPT에 첨부할 수 있어요. 올리기 전에 답안과 메모의 개인정보를 확인하세요.',
+  )
+}
 function download(data, mime, name) {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([data], { type: mime }))
   link.download = name
+  link.hidden = true
+  document.body.append(link)
   link.click()
+  link.remove()
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)
 }
 function shuffle(items) {
@@ -1284,6 +1406,7 @@ async function handle(act) {
     }
     return
   }
+  if (a === 'studylog') return exportLog()
   if (a === 'alias') return aliasForm()
   if (a === 'later') {
     localStorage['sp-skipped'] = '1'
@@ -1407,6 +1530,7 @@ async function handle(act) {
         .querySelectorAll('.opts button')
         .forEach((el, i) => el.classList.toggle('chosen', choice === i))
     }
+    if (a === 'ai') return evaluateAnswer(cur)
     if (a === 'submit') {
       if (cur.opts) {
         if (choice === null) return toast('보기를 선택하세요.')
