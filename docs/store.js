@@ -361,15 +361,16 @@ export async function save(row) {
   }
   return uid
 }
-let order = 0
+const order = new Map()
 export async function saveRun(id, data) {
-  const ticket = ++order
+  const ticket = (order.get(id) || 0) + 1
+  order.set(id, ticket)
   if (data === null) {
     localStorage.removeItem(id)
     return
   }
   const value = await seal(id, data)
-  if (ticket === order) localStorage.setItem(id, value)
+  if (ticket === order.get(id)) localStorage.setItem(id, value)
 }
 export async function readRun(id) {
   try {

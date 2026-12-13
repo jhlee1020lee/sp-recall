@@ -26,7 +26,7 @@ import {
   saveRun,
   readRun,
   bindAlias,
-} from './store.js?v=10'
+} from './store.js?v=11'
 const $ = (s) => document.querySelector(s),
   m = $('main'),
   pop = $('dialog')
@@ -163,7 +163,12 @@ async function enter(secret, keep = false, fromLink = false) {
   } else m.innerHTML = '<p class="wait">공부방을 여는 중…</p>'
   try {
     deck = await unlock(secret)
-    by = Object.fromEntries(deck.map((q) => [q.id, q]))
+    try {
+      const list = JSON.parse(new TextDecoder().decode(await asset('finals')))
+      if (['A','B'].every(k => list.filter(q => q.paper === k).length === 21))
+        finals = list
+    } catch { finals = [] }
+    by = Object.fromEntries([...deck, ...finals].map((q) => [q.id, q]))
     keyText = state.name || state.legacy
     accessToken = state.legacy
     sessionStorage['sp-access'] = accessToken
@@ -172,7 +177,9 @@ async function enter(secret, keep = false, fromLink = false) {
       localStorage.removeItem('sp-access')
     savedRun = await readRun(state.runKey)
     header()
-    go('home')
+    const paper = new URLSearchParams(location.search).get('paper')
+    if (paper && paperItems(paper).length) go('paper', {paper})
+    else go('home')
     if (state.missing) toast('읽지 못한 기록이 있습니다. 백업을 확인하세요.')
     sync()
     if (
@@ -281,7 +288,7 @@ function header() {
 }
 function update() {
   view = Object.fromEntries(
-    deck.map((q) => [
+    Object.values(by).map((q) => [
       q.id,
       { history: [], status: q.prior, ever: !!q.prior, saved: false },
     ]),
@@ -376,6 +383,7 @@ function go(r, opts = {}) {
 function render() {
   update()
   if (route === 'home') home()
+  else if (route === 'paper') paperBoard()
   else if (route === 'play') exercise()
   else if (route === 'end') finish()
   else list()
@@ -527,6 +535,68 @@ function examHero() {
     '</div></div><img alt="" src="terminal.svg"></section>'
   )
 }
+let finals = []
+const paperItems = (id) => finals.filter((q) => q.paper === id)
+const touched = (q) => stat(q).known || stat(q).history.length > 0
+const draftKey = (q) => state.runKey + ':' + q.id
+function paperInfo(id) {
+  const items = paperItems(id)
+  const remaining = items.filter((q) => !touched(q))
+  const review = items.filter((q) => stat(q).need)
+  let score = 0, possible = 0, partial = false
+  for (const q of items) {
+    const r = stat(q).history.findLast((h) => h.result !== '해설')
+    if (!r) continue
+    possible += q.points
+    if (!r.ai && r.result === '부분') partial = true
+    score += q.points * (r.ai ? r.ai.score / 100 : r.result === '정답' ? 1 : r.result === '부분' ? .5 : 0)
+  }
+  const attempted = count(items, q => stat(q).answered)
+  const processed = items.length - remaining.length
+  return {items, remaining, review, attempted, processed, score: +score.toFixed(2), possible, partial}
+}
+function paperButtons(id, detail = false) {
+  const {items,remaining,review,attempted,processed,score,possible,partial} = paperInfo(id)
+  const label = remaining.length ? (processed ? '이어 풀기' : '시작') : '결과 보기'
+  return '<section class="final-tile"><div class="final-title"><strong>기말 실전 ' + id + '형</strong><span>5문제 / 100점</span></div>' +
+    bar(processed, items.length) +
+    '<div class="final-stat">진행 ' + processed + '/21　직접 풀이 ' + attempted + '　복습 ' + review.length + '</div>' +
+    (possible ? '<div class="final-stat">최근 답안 기준 ' + score + ' / ' + possible + '점' + (partial ? ' (자가 부분 정답 50% 반영)' : '') + '</div>' : '') +
+    '<div class="buttons">' +
+    (remaining.length || !detail ? btn((remaining.length ? 'take:' : 'paper:') + id, id + '형 ' + label + ' →', 'primary') : '') +
+    (detail ? (review.length ? btn('redo:' + id, '복습 ' + review.length + '개', 'white') : '') +
+      (items.some(available) && !remaining.length ? btn('retake:' + id, '다시 풀기', 'white') : '') +
+      logButton() : (remaining.length ? btn('paper:' + id, '문항 목록', 'link') : '')) +
+    '</div></section>'
+}
+function finalsHome() {
+  return finals.length ? '<div class="final-pair">' + paperButtons('A') + paperButtons('B') + '</div>' :
+    '<p>실전 두 회를 불러오지 못했어요. ' + btn('reload-finals', '다시 불러오기', 'link') + '</p>'
+}
+function paperBoard() {
+  const id = filter.paper
+  const {items,remaining} = paperInfo(id)
+  m.innerHTML = '<div class="final-board">' + btn('home','‹ 홈으로','link') + paperButtons(id,true) +
+    '<p class="caption">소문항을 누르면 그 문제만 풀 수 있어요. 해설만 보거나 정답 처리한 문제는 직접 풀이 점수에 넣지 않아요. 복습에는 오답, 부분 정답, 해설만 본 문제와 다시 풀기로 고른 문제가 들어가요.</p>' +
+    [1,2,3,4,5].map(n => '<section class="final-group"><h3>문제 ' + n + '　20점</h3>' +
+      items.filter(q => q.group === n).map(q => {
+        const s = stat(q)
+        return '<div class="final-row"><div>' +
+          btn('one:' + q.id, esc(q.title), 'final-open') +
+          '<div class="caption">' + q.points + '점　' + badge(q) + (s.retry ? '　다시 풀기' : '') + (s.saved ? '　★' : '') + '</div></div>' +
+          (s.known ? undoKnown(q) : s.history.length ? btn('history:' + q.id, '기록', 'link') : '') + '</div>'
+      }).join('') + '</section>').join('') +
+    (id === 'A' && !remaining.length ? btn('paper:B','B형으로 →','primary') : '') + '</div>'
+}
+async function openFinal(items, i = 0, previous = []) {
+  while (i < items.length && !available(items[i])) i++
+  if (i >= items.length) return go('paper', {paper: items[0].paper})
+  const q = items[i]
+  const restored = await readRun(draftKey(q))
+  const origin = {route:'paper',filter:{paper:q.paper},scroll:route === 'paper' ? scrollY : 0}
+  start(items, i, previous, { ...restored, originView:origin })
+}
+
 function home() {
   const wrong = miss(),
     known = count(deck, (q) => stat(q).known),
@@ -547,6 +617,7 @@ function home() {
     '　/　13~21강</small><h1>기말고사 복습</h1></div>' +
     btn('sources', '출제 근거 ↗', 'link') +
     '</div>' +
+    finalsHome() +
     examHero() +
     (c
       ? '<div class="resume">이어서 풀기　' +
@@ -909,6 +980,10 @@ function history(q) {
   )
 }
 function storeRun() {
+  const q = queue[pos]
+  if (q?.paper)
+    return saveRun(draftKey(q), {draft, phase, memo: $('#memo')?.value || ''})
+      .catch(() => toast('이 기기에 답안 초안을 저장하지 못했어요.'))
   savedRun = {
     ids: queue.map((q) => q.id),
     pos,
@@ -1265,7 +1340,7 @@ function exercise() {
     '강　' +
     esc(q.kind) +
     '　' +
-    q.id +
+    (q.paper ? q.key + '　' + q.points + '점' : q.id) +
     paperLabel(q) +
     (q.extension ? '　' + esc(q.extension) : '') +
     '</div><div class="reading" lang="en">' +
@@ -1406,7 +1481,9 @@ async function grade(result, ai) {
     phase = 'graded'
     update()
     exercise()
-    if (pos + 1 === queue.length) {
+    if (q.paper) {
+      await saveRun(draftKey(q), null)
+    } else if (pos + 1 === queue.length) {
       savedRun = null
       await saveRun(state.runKey, null)
     } else {
@@ -1425,11 +1502,14 @@ async function grade(result, ai) {
   }
 }
 function endRound() {
+  if (queue[pos]?.paper) return go('paper', {paper: queue[pos].paper})
   savedRun = null
   go('end')
   return saveRun(state.runKey, null)
 }
 function advance() {
+  if (queue[pos]?.paper && pos + 1 < queue.length)
+    return openFinal(queue, pos + 1, round)
   if (pos + 1 < queue.length) return start(queue, pos + 1, round)
   return endRound()
 }
@@ -1440,6 +1520,7 @@ async function markKnown(q, value) {
     await save({ type: 'known', id: q.id, value })
     update()
     if (value) {
+      if (q.paper) await saveRun(draftKey(q), null)
       round.push({ id: q.id, result: '정답', known: true })
       await advance()
       toast(q.id + ' 정답 처리 완료')
@@ -1574,7 +1655,7 @@ function exportLog(catalog = deck) {
     .slice(0, 19)
     .replaceAll(':', '')
     .replace('T', '_')
-  let md = studyLog({ deck: catalog, rows, names, now })
+  let md = studyLog({ deck: catalog === deck ? [...deck, ...finals] : catalog, rows, names, now })
   if (catalog !== deck)
     md =
       '# 이전 풀이 기록\n\n개인 공부방 진도와 별도로 보관한 기록입니다.\n\n' +
@@ -1618,6 +1699,14 @@ async function handle(act, button) {
   }
   if (a === 'recheck') return recheck(id, button)
   if (a === 'studylog') return exportLog()
+  if (a === 'reload-finals') return location.reload()
+  if (['paper','take','redo','retake'].includes(a) && paperItems(id).length) {
+    const {items, remaining, review} = paperInfo(id)
+    const selected = a === 'take' ? remaining : a === 'redo' ? review : items.filter(available)
+    if (a === 'paper' || !selected.length) return go('paper', {paper:id})
+    return openFinal(selected)
+  }
+  if (a === 'one' && q?.paper && available(q)) return openFinal([q])
   if (a === 'known') return go('bank', { status: '정답 처리' })
   if (a === 'unmark' && q) return markKnown(q, false)
   if (a === 'known-next' && q === cur && route === 'play' && phase === 'ask')
@@ -1628,7 +1717,10 @@ async function handle(act, button) {
     pop.close()
     return
   }
-  if (a === 'return') return returnList()
+  if (a === 'return') {
+    if (route === 'play' && cur?.paper && phase !== 'graded') await storeRun()
+    return returnList()
+  }
   if (['bank', 'home', 'cards', 'notes'].includes(a)) return go(a)
   if (a === 'close') {
     pop.close()
@@ -1701,9 +1793,10 @@ async function handle(act, button) {
       update()
       refreshRetryButtons()
       if (route === 'end') finish()
+      if (route === 'paper') paperBoard()
       if (['notes', 'bank', 'cards'].includes(route)) list()
       const message = value
-        ? '오답노트의 ‘다시 풀어보기’에 담았어요.'
+        ? (q.paper ? q.paper + '형 복습에 담았어요.' : '오답노트의 ‘다시 풀어보기’에 담았어요.')
         : stat(q).unresolved
           ? '선택을 취소했어요. 미해결 문제에는 남아 있어요.'
           : '다시 풀기를 취소했어요.'
@@ -1832,6 +1925,7 @@ addEventListener('cloud', () => {
     if (q && stat(q).history.some((r) => r.firstAI)) history(q)
   }
   if (route === 'home') home()
+  else if (route === 'paper' && !busy) paperBoard()
   else if (
     ['bank', 'notes', 'cards'].includes(route) &&
     !document.activeElement.matches('input,select,textarea')
