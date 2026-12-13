@@ -1,3 +1,10 @@
+import {
+  mixName,
+  mixKinds,
+  eligible,
+  balanced,
+  shuffle,
+} from './exam-mix.js?v=1'
 import { studyLog } from './study-log.js?v=2'
 import {
   requestGrade,
@@ -382,8 +389,11 @@ function render() {
 function resume() {
   try {
     const data = savedRun
-    if (data?.ids?.every((i) => by[i]) && data.pos < data.ids.length)
+    if (data?.ids?.every((i) => by[i]) && data.pos < data.ids.length) {
+      const opts = data.originView?.filter
+      if (opts?.part && !partitions().includes(opts.part)) delete opts.part
       return data
+    }
   } catch {}
 }
 const years = ['2025-2', '2025-1', '2024-2']
@@ -399,8 +409,7 @@ function paperLabel(q) {
 }
 const variants = () => deck.filter((q) => q.anchor)
 const partitions = () => [
-  '18~21강',
-  '13~17강',
+  mixName,
   '보강 문제',
   ...(state.personal ? ['약점 변형'] : []),
   '기출 연결',
@@ -410,8 +419,7 @@ const partitions = () => [
 ]
 function inPart(q, key) {
   if (!key) return true
-  if (key === '18~21강') return q.n >= 18
-  if (key === '13~17강') return q.n < 18
+  if (key === mixName) return eligible(q)
   if (key === '보강 문제') return q.added
   if (key === '약점 변형') return !!q.anchor
   if (key === '기출 연결') return !!q.exam
@@ -420,13 +428,11 @@ function inPart(q, key) {
 function priority(q) {
   return stat(q).solved ? 2 : stat(q).need ? 0 : 1
 }
-function onePerLecture(part) {
+function onePerLecture() {
   return names
     .map((_, i) => {
       const pool = shuffle(
-        deck.filter(
-          (q) => q.opts && q.n === i + 13 && !q.extension && inPart(q, part),
-        ),
+        deck.filter((q) => q.opts && q.n === i + 13 && !q.extension),
       )
       return pool.sort(
         (a, b) =>
@@ -452,7 +458,7 @@ function drills() {
     .join('')
   return (
     '<section class="drill"><div class="drill-title"><h2>시험 전 점검</h2>' +
-    btn('part:보강 문제', '13~17강 보강 ' + added.length + '개 ›', 'link') +
+    btn('part:보강 문제', '보강 ' + added.length + '개 ›', 'link') +
     '</div>' +
     '<div class="drill-body"><div><strong>' +
     (paired.length ? '약점 변형' : '새로운 조건으로 연습') +
@@ -462,7 +468,7 @@ function drills() {
     chosen.length +
     '</span><p>' +
     (paired.length
-      ? '13~17강에서 놓친 문제의 조건을 바꿨어요. 기존 문제와 따로 채점해요.'
+      ? '이전에 놓친 문제의 조건을 바꿨어요. 기존 문제와 따로 채점해요.'
       : '기출과 외부 시험의 조건을 바꿔 연습하고, 강의에서 놓치기 쉬운 부분을 확인해요.') +
     '</p><div class="buttons">' +
     btn(
@@ -475,9 +481,7 @@ function drills() {
     (paired.length ? btn('part:약점 변형', '목록', 'link') : '') +
     '</div></div>' +
     '<div><strong>강의별 한 문제</strong><span>객관식</span><p>각 강의에서 복습할 문제와 아직 풀지 않은 문제를 먼저 골라요.</p><div class="buttons">' +
-    btn('quick:13~17강', '13~17강 5개', 'white') +
-    btn('quick:18~21강', '18~21강 4개', 'white') +
-    btn('quick', '전체 9개', 'white') +
+    btn('quick', '객관식 9개 풀기', 'white') +
     '</div>' +
     '</div></div>' +
     '<div class="papers"><b>' +
@@ -485,6 +489,33 @@ function drills() {
     '</b>' +
     steps +
     '</div></section>'
+  )
+}
+const seen = (q) => stat(q).history.length
+function examHero() {
+  const pool = deck.filter(eligible)
+  if (!pool.length) return ''
+  const size = new Set(pool.map((q) => q.n)).size
+  const types = mixKinds
+    .map((kind) => {
+      const total = count(pool, (q) => q.kind === kind)
+      return total ? '<span>' + kind + ' <b>' + total + '</b></span>' : ''
+    })
+    .join('')
+  return (
+    '<section class="hero"><div><span class="eyebrow">직접 풀이 ' +
+    count(pool, (q) => stat(q).answered) +
+    ' / ' +
+    pool.length +
+    '</span>' +
+    '<h2>전 범위 실전 랜덤</h2><div class="mix-types">' +
+    types +
+    '</div><p>각 강의에서 한 문제씩 뽑아요. 덜 본 문제부터 무작위로 나와요.</p>' +
+    '<div class="buttons">' +
+    btn('exam:round', size + '문제 시작 →', 'primary') +
+    btn('exam:full', '전체 ' + pool.length + '개 섞기', 'white') +
+    btn('part:' + mixName, '목록 보기', 'link') +
+    '</div></div><img alt="" src="terminal.svg"></section>'
   )
 }
 function home() {
@@ -505,27 +536,7 @@ function home() {
     '　/　13~21강</small><h1>기말고사 복습</h1></div>' +
     btn('sources', '출제 근거 ↗', 'link') +
     '</div>' +
-    '<section class="hero"><div><span class="eyebrow">맞춤 복습</span><h2>' +
-    (wrong.length
-      ? '다시 볼 문제 <em>' + wrong.length + '</em>개'
-      : '새 문제로 실력 확인') +
-    '</h2><p>' +
-    (wrong.length
-      ? marks
-          .slice(0, 3)
-          .map(
-            (x) => label(x) + ' ' + count(wrong, (q) => stat(q).status === x),
-          )
-          .join('　/　')
-      : '짧은 퀴즈로 가볍게 시작해 보세요.') +
-    '</p><div class="buttons">' +
-    btn(
-      wrong.length ? 'review' : 'quick',
-      wrong.length ? '약점 복습 시작 →' : '퀴즈 시작 →',
-      'primary',
-    ) +
-    btn('notes', '오답노트', 'white') +
-    '</div></div><img alt="" src="terminal.svg"></section>' +
+    examHero() +
     (c
       ? '<div class="resume">이어서 풀기　' +
         esc(by[c.ids[c.pos]].title) +
@@ -561,22 +572,13 @@ function home() {
     '<section class="export-line"><div><b>ChatGPT로 복습하기</b><p>이 기기에 모인 답안, 채점 결과, 재풀이 기록과 메모를 한 파일로 받아요.</p></div>' +
     logButton() +
     '</section>' +
-    '<section class="scope-bar" aria-label="범위별 연습"><b>범위별 연습</b>' +
-    ['13~17강', '18~21강']
-      .map((range) => {
-        const group = deck.filter((q) => inPart(q, range))
-        return btn(
-          'part:' + range,
-          '<strong>' +
-            range +
-            '</strong> <span>' +
-            group.length +
-            '개　›</span>',
-          'scope-btn',
-        )
-      })
-      .join('') +
-    '</section>' +
+    '<div class="review-line"><strong>다시 볼 문제 <em>' +
+    wrong.length +
+    '</em>개</strong>' +
+    '<div class="buttons">' +
+    (wrong.length ? btn('review', '약점 복습 시작 →', 'link') : '') +
+    btn('notes', '오답노트', 'white') +
+    '</div></div>' +
     drills() +
     '<div class="section"><h2>유형별 연습</h2>' +
     btn('bank', '전체 ' + deck.length + '개 보기 →', 'link') +
@@ -695,8 +697,8 @@ function list() {
   else if (f.part === '약점 변형')
     activeReview.sort((a, b) => priority(a) - priority(b))
   const partNote =
-    f.part === '18~21강'
-      ? 'HTTP, 병렬 서버, 스레드, 동기화 순서예요. 강의와 유형을 더 좁혀서 풀 수 있어요.'
+    f.part === mixName
+      ? '강의별로 한 문제씩 섞고, 문제가 남은 강의를 돌아가며 끝까지 출제해요. 한 번 시작한 세트 안에서는 같은 문제가 반복되지 않아요.'
       : years.includes(f.part)
         ? state.personal
           ? '기말 한 회분 100점입니다. 소문항을 원문 순서대로 묶었어요. 묶음별 정답 수와 시험 점수는 달라요.'
@@ -704,7 +706,7 @@ function list() {
         : f.part === '약점 변형'
           ? '같은 개념을 처음 보는 조건으로 풀어 보세요. 변형에서 맞혀도 원래 문제의 오답 기록은 남아요.'
           : f.part === '보강 문제'
-            ? '13~17강 보강 문제입니다. 미풀이를 선택하면 아직 채점하지 않은 문제가 나와요.'
+            ? '보강 문제입니다. 미풀이를 선택하면 아직 채점하지 않은 문제가 나와요.'
             : f.part === '외부 심화'
               ? '강의에서 직접 다루지 않은 세부 조건도 들어 있어요. 수업과 기출을 먼저 확인하세요.'
               : f.part === '18강 연결'
@@ -720,8 +722,13 @@ function list() {
     '</em></h1></div><div class="buttons">' +
     (notes ? logButton() : '') +
     (activeReview.length
-      ? btn('mix', '랜덤 ' + Math.min(5, activeReview.length) + '개', 'white') +
-        btn('all', '순서대로 풀기 →', 'primary')
+      ? (f.part === mixName
+          ? btn('exam:filtered', '강의별 균등 랜덤', 'white')
+          : btn(
+              'mix',
+              '랜덤 ' + Math.min(5, activeReview.length) + '개',
+              'white',
+            )) + btn('all', '순서대로 풀기 →', 'primary')
       : '') +
     '</div></div>' +
     (notes
@@ -731,7 +738,7 @@ function list() {
       : '') +
     (partNote ? '<p class="caption">' + partNote + '</p>' : '') +
     '<div class="filters">' +
-    select('part', '전체 묶음', card ? ['13~17강', '18~21강'] : partitions()) +
+    (card ? '' : select('part', '전체 묶음', partitions())) +
     select(
       'unit',
       '전체 강의',
@@ -739,7 +746,13 @@ function list() {
     ) +
     (card
       ? ''
-      : select('kind', '전체 유형', [...new Set(deck.map((q) => q.kind))])) +
+      : select('kind', '전체 유형', [
+          ...new Set(
+            deck
+              .filter((q) => f.part !== mixName || eligible(q))
+              .map((q) => q.kind),
+          ),
+        ])) +
     select('status', notes ? '기록 선택' : '전체 상태', sub) +
     '<input id="search" placeholder="주제, 번호, 출처 검색" aria-label="검색" value="' +
     esc(f.search) +
@@ -790,6 +803,8 @@ function list() {
   for (const s of document.querySelectorAll('select'))
     s.onchange = () => {
       f[s.id] = s.value
+      if (s.id === 'part' && f.part === mixName && !mixKinds.includes(f.kind))
+        delete f.kind
       list()
     }
   const input = $('#search')
@@ -1351,6 +1366,11 @@ function finish() {
     (bad.length
       ? btn('again', '다시 풀기 ' + bad.length + '개', 'primary')
       : '') +
+    (queue.length === names.length &&
+    queue.every(eligible) &&
+    new Set(queue.map((q) => q.n)).size === names.length
+      ? btn('exam:round', '다음 9문제 →', 'primary')
+      : '') +
     btn('notes', '오답노트', 'white') +
     logButton() +
     (originView?.route && originView.route !== 'home'
@@ -1474,14 +1494,6 @@ function download(data, mime, name) {
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)
-}
-function shuffle(items) {
-  const a = [...items]
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[a[i], a[j]] = [a[j], a[i]]
-  }
-  return a
 }
 async function handle(act, button) {
   const [a, id] = act.split(':'),
@@ -1611,8 +1623,12 @@ async function handle(act, button) {
         d,
       )
   }
+  if (a === 'exam') {
+    const candidates = id === 'filtered' ? activeReview : deck
+    return start(balanced(candidates.filter(eligible), seen, id === 'round'))
+  }
   if (a === 'review') return start(miss())
-  if (a === 'quick') return start(onePerLecture(id))
+  if (a === 'quick') return start(onePerLecture())
   if (a === 'part') return go('bank', { part: id })
   if (a === 'target') {
     const candidates = state.personal ? variants() : deck.filter((q) => q.added)

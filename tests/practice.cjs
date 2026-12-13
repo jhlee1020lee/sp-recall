@@ -64,8 +64,7 @@ async function measure(p, title) {
     ['2025-2', 21],
     ['2025-1', 15],
     ['2024-2', 12],
-    ['13~17강', 172],
-    ['18~21강', 123],
+    ['전 범위 실전', 156],
     ['보강 문제', 48],
   ]) {
     await go(p, 'part:' + part)
@@ -142,7 +141,7 @@ async function measure(p, title) {
   await p.fill('#idText', '테스트하나')
   await p.click('form .primary')
   await p.waitForSelector('.hero')
-  assert.equal(await p.innerText('.hero em'), '295')
+  assert.equal(await p.innerText('.review-line em'), '295')
   await go(p, 'account')
   await p.setInputFiles('#file', backup)
   await p.getByText('기록을 복원했어요.').waitFor()
