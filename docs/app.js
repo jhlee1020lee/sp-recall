@@ -26,7 +26,7 @@ import {
   saveRun,
   readRun,
   bindAlias,
-} from './store.js?v=11'
+} from './store.js?v=12'
 const $ = (s) => document.querySelector(s),
   m = $('main'),
   pop = $('dialog')
@@ -1343,7 +1343,7 @@ function exercise() {
     (q.paper ? q.key + '　' + q.points + '점' : q.id) +
     paperLabel(q) +
     (q.extension ? '　' + esc(q.extension) : '') +
-    '</div><div class="reading" lang="en">' +
+    '</div><div class="reading" lang="' + (q.paper ? 'ko' : 'en') + '">' +
     readable(q.q) +
     '</div>' +
     (q.imgs?.length

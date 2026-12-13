@@ -21,7 +21,7 @@ export function all() {
 }
 export async function asset(id) {
   if (!/^[a-z]+\d*$/.test(id)) throw Error('asset')
-  const response = await fetch(id + '.bin?v=6', { cache: 'no-cache' })
+  const response = await fetch(id + (id === 'finals' ? '.bin?v=7' : '.bin?v=6'), { cache: 'no-cache' })
   if (!response.ok) throw Error('fetch')
   return open(id, new Uint8Array(await response.arrayBuffer()))
 }
