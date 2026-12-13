@@ -862,7 +862,7 @@ function history(q) {
       (!a.history.length
         ? '<p>사이트에서 제출한 기록이 없습니다.</p>'
         : '<details><summary>해설 다시 보기</summary><p>' +
-          esc(q.why) +
+          explanationText(q.why) +
           '</p></details>') +
       '<div class="buttons history-tools">' +
       btn('one:' + q.id, '지금 풀기', 'primary') +
@@ -1012,6 +1012,35 @@ function readable(text) {
   flush()
   return blocks.join('')
 }
+// Format only the displayed copy. Keep original answers for grading and export.
+function explanationText(value) {
+  let fenced = false
+  const lines = String(value ?? '').split(/\r?\n/)
+  const formatted = lines.map((line) => {
+    if (/^\s*```/.test(line)) {
+      fenced = !fenced
+      return line
+    }
+    if (fenced || /^(?:\t| {4})/.test(line)) return line
+    // Skip quoted strings and inline code when looking for separators.
+    const parts = line.replace(
+      /"(?:\\.|[^"\\])*"|`[^`]*`|(?<=[.!?;。])[ \t]+(?=(?:\((?:[a-zA-Z]|\d{1,2})\)|[①-⑳])[ \t])/g,
+      (match) => (match.trim() ? match : '\n\n'),
+    )
+    return parts
+      .split('\n\n')
+      .map((part) => {
+        const assignments = /^\s*(?:(?:\((?:[a-zA-Z]|\d{1,2})\)|[①-⑳])\s*)?[A-Z]\s*=(?!=)/
+        if (!assignments.test(part)) return part
+        return part.replace(
+          /"(?:\\.|[^"\\])*"|`[^`]*`|(?<=[;,])[ \t]*(?=[A-Z][ \t]*=(?!=))|(?<=\.)[ \t]+(?=\S)/g,
+          (match) => (match.trim() ? match : '\n'),
+        )
+      })
+      .join('\n\n')
+  })
+  return esc(formatted.join('\n'))
+}
 function feedback(ai, kind = 'AI 채점') {
   if (!validGrade(ai)) return ''
   return (
@@ -1030,7 +1059,7 @@ function feedback(ai, kind = 'AI 채점') {
     ]
       .map(([k, title]) =>
         ai[k].trim()
-          ? '<div><b>' + title + '</b><p>' + esc(ai[k]) + '</p></div>'
+          ? '<div><b>' + title + '</b><p>' + explanationText(ai[k]) + '</p></div>'
           : '',
       )
       .join('') +
@@ -1262,7 +1291,7 @@ function exercise() {
           : '') +
         (answered && r.ai ? reports(r) + '<b>참고 해설</b>' : '') +
         '<p class="explanation">' +
-        esc(q.why) +
+        explanationText(q.why) +
         '</p>' +
         (q.anchor || q.challenge
           ? '<p class="paired-note">' +

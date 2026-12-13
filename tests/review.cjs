@@ -15,7 +15,7 @@ const question = {
   title: 'HTTP',
   kind: '외부 변형',
   q: 'Why reuse a TCP connection for more than one HTTP request?',
-  why: '연결을 재사용하면 다음 요청에 필요한 새 연결 설정을 생략한다.',
+  why: '(a) 연결을 재사용한다. (b) 새 연결 설정을 생략한다.',
   source: 'Fixture',
 }
 const answer = 'The next request skips a new TCP handshake.'
@@ -24,7 +24,7 @@ const sol = {
   good: '연결 재사용을 설명했어요.',
   missing: '어떤 절차를 생략하는지 확인하세요.',
   explanation: '첫 채점에서는 절차 설명에 부분 점수를 줬어요.',
-  example: 'A second connection is unnecessary.',
+  example: '(a) A = "one", "two words", NULL; B = "x; Y = z"; C = v. There are two entries. (b) D = "x=y", NULL; E = "/bin/example"; F = env. Preserve <tag> and `f(a); B = 3`.',
   model: 'gpt-6.2-sol',
 }
 const astra = {
@@ -110,9 +110,27 @@ function checkReports(text) {
     assert.ok(text.includes(part), 'Missing ' + part)
 }
 
+async function checkLayout(panel) {
+  const example = panel.locator('.grade-report div p').last()
+  assert.equal(await example.innerText(), [
+    '(a) A = "one", "two words", NULL;',
+    'B = "x; Y = z";',
+    'C = v.',
+    'There are two entries.',
+    '',
+    '(b) D = "x=y", NULL;',
+    'E = "/bin/example";',
+    'F = env.',
+    'Preserve <tag> and `f(a); B = 3`.',
+  ].join('\n'))
+  const box = await example.boundingBox()
+  assert.ok(box.height > 200 && box.width <= panel.page().viewportSize().width)
+}
+
 async function checkReview(browser, score, fromHistory = false) {
   const page = await browser.newPage({
     serviceWorkers: 'block',
+    viewport: fromHistory ? { width: 360, height: 800 } : { width: 1280, height: 900 },
     acceptDownloads: true,
   })
   try {
@@ -140,6 +158,11 @@ async function checkReview(browser, score, fromHistory = false) {
     const history = page.locator('dialog .record')
     assert.equal(await feedback.locator('h3').innerText(), '부분 정답')
     assert.match(await feedback.innerText(), /60\s*\/\s*100/)
+    await checkLayout(feedback)
+    assert.equal(await feedback.locator('.explanation').innerText(), question.why.replace(' (b)', '\n\n(b)'))
+    if (process.env.PROOF) await feedback.locator('.grade-report').screenshot({
+      path: process.env.PROOF + (fromHistory ? '/mobile.png' : '/desktop.png'),
+    })
     assert.equal(requests.length, 1)
     assert.ok(!requests[0].review)
     const correct = score === 100
@@ -176,6 +199,7 @@ async function checkReview(browser, score, fromHistory = false) {
     assert.equal(await history.locator(':scope > b').first().innerText(), label)
     assert.equal(await history.locator(recheck).count(), 0)
     await history.locator('.first-grade summary').click()
+    await checkLayout(history.locator('.first-grade'))
     checkReports(await history.innerText())
     await go('close')
     await go('home')
@@ -192,6 +216,7 @@ async function checkReview(browser, score, fromHistory = false) {
     )
     assert.match(log, /재풀이 0문제, 0회/)
     checkReports(log)
+    assert.ok(log.includes(sol.example))
     assert.ok(log.includes('60/100') && log.includes(score + '/100'))
     if (correct) {
       await go('bank')
