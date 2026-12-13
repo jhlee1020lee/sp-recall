@@ -5,7 +5,7 @@ import {
   balanced,
   shuffle,
 } from './exam-mix.js?v=1'
-import { studyLog } from './study-log.js?v=2'
+import { studyLog, retrySelection } from './study-log.js?v=3'
 import {
   requestGrade,
   validGrade,
@@ -26,7 +26,7 @@ import {
   saveRun,
   readRun,
   bindAlias,
-} from './store.js?v=8'
+} from './store.js?v=9'
 const $ = (s) => document.querySelector(s),
   m = $('main'),
   pop = $('dialog')
@@ -310,8 +310,11 @@ function update() {
         firstAI: record.firstAI,
       })
   }
-  for (const a of Object.values(view)) {
-    a.need = !!a.status && a.status !== '정답'
+  const retry = retrySelection(items)
+  for (const [id, a] of Object.entries(view)) {
+    a.retry = retry.has(id)
+    a.unresolved = !!a.status && a.status !== '정답'
+    a.need = a.retry || a.unresolved
     a.solved = a.status === '정답'
     a.last = a.history.at(-1)
   }
@@ -332,6 +335,28 @@ const badge = (q) =>
   '">' +
   (stat(q).solved && stat(q).ever ? '해결' : label(stat(q).status)) +
   '</span>'
+function retryButton(q) {
+  const on = stat(q).retry
+  return (
+    '<button type="button" class="retry" data-go="retry:' +
+    esc(q.id) +
+    '" aria-pressed="' +
+    on +
+    '">' +
+    (on ? '다시 풀기 취소' : '다시 풀어보기') +
+    '</button>'
+  )
+}
+function refreshRetryButtons() {
+  document.querySelectorAll('button.retry').forEach((button) => {
+    const q = by[button.dataset.go.slice(6)]
+    if (q && button.getAttribute('aria-pressed') !== String(stat(q).retry)) {
+      const notice = button.closest('.feedback')?.querySelector('.retry-notice')
+      if (notice) notice.textContent = ''
+      button.outerHTML = retryButton(q)
+    }
+  })
+}
 const play = (q, txt) => btn('one:' + q.id, txt)
 function go(r, opts = {}) {
   pop.close()
@@ -482,6 +507,7 @@ function examHero() {
 }
 function home() {
   const wrong = miss(),
+    chosenCount = count(wrong, (q) => stat(q).retry),
     cleared = done(deck),
     c = resume()
   const hist = deck.filter((q) => stat(q).history.length)
@@ -538,7 +564,10 @@ function home() {
     wrong.length +
     '</em>개</strong>' +
     '<div class="buttons">' +
-    (wrong.length ? btn('review', '약점 복습 시작 →', 'link') : '') +
+    (chosenCount
+      ? btn('selected', '다시 풀어보기 ' + chosenCount + '개', 'link')
+      : '') +
+    (wrong.length ? btn('review', '전체 복습 시작 →', 'link') : '') +
     btn('notes', '오답노트', 'white') +
     '</div></div>' +
     drills() +
@@ -619,6 +648,8 @@ function list() {
   const f = filter
   const sub = notes
     ? [
+        '복습 필요',
+        '다시 풀어보기',
         '미해결',
         '오답',
         '부분 정답',
@@ -627,8 +658,8 @@ function list() {
         '보관함',
         '전체 기록',
       ]
-    : ['미풀이', '복습 필요', '정답', '보관함']
-  if (notes && !f.status) f.status = '미해결'
+    : ['미풀이', '복습 필요', '다시 풀어보기', '정답', '보관함']
+  if (notes && !f.status) f.status = '복습 필요'
   const ar = notes ? [...miss(), ...deck.filter((q) => !stat(q).need)] : deck
   activeReview = ar.filter((q) => {
     const a = stat(q)
@@ -644,7 +675,8 @@ function list() {
           .includes(f.search.toLowerCase())) &&
       (!f.status ||
         ({
-          미해결: a.need,
+          미해결: a.unresolved,
+          '다시 풀어보기': a.retry,
           '복습 필요': a.need,
           해결: a.solved && a.ever,
           '전체 기록': a.ever || a.history.length,
@@ -691,8 +723,19 @@ function list() {
     '</div></div>' +
     (notes
       ? '<p class="caption">' +
-        '강의 대화에서 놓친 문제도 포함합니다. ' +
-        '문제를 다시 맞히면 해결로 이동합니다.</p>'
+        '복습 필요에는 오답과 직접 고른 문제가 함께 나와요. 다시 맞히면 목록에서 빠져요.</p>' +
+        '<div class="retry-tabs">' +
+        btn(
+          'pending',
+          '복습 필요 ' + miss().length,
+          f.status === '복습 필요' ? 'active' : '',
+        ) +
+        btn(
+          'selected',
+          '다시 풀어보기 ' + count(deck, (q) => stat(q).retry),
+          f.status === '다시 풀어보기' ? 'active' : '',
+        ) +
+        '</div>'
       : '') +
     (partNote ? '<p class="caption">' + partNote + '</p>' : '') +
     '<div class="filters">' +
@@ -732,6 +775,7 @@ function list() {
           (q.added ? '<span class="fresh-tag">보강</span>' : '') +
           '</small>' +
           play(q, esc(q.title)) +
+          (notes && stat(q).retry ? retryButton(q) : '') +
           (notes && (stat(q).last?.memo || q.note)
             ? '<p>' + esc(stat(q).last?.memo || q.note) + '</p>'
             : '') +
@@ -743,13 +787,17 @@ function list() {
       .join('') ||
       '<div class="empty"><p>' +
         (notes &&
-        f.status === '미해결' &&
+        f.status === '복습 필요' &&
         !f.unit &&
         !f.kind &&
         !f.search &&
         !f.part
-          ? '복습할 문제가 없어요. 문제를 풀면 여기에 모여요.'
-          : '조건에 맞는 항목이 없어요.') +
+          ? '복습할 문제가 없어요. 채점 후 다시 풀어보기를 누르면 여기에 모여요.'
+          : notes &&
+              f.status === '다시 풀어보기' &&
+              !deck.some((q) => stat(q).retry)
+            ? '직접 고른 문제가 없어요. 채점 결과나 풀이 기록에서 다시 풀어보기를 눌러 보세요.'
+            : '조건에 맞는 항목이 없어요.') +
         '</p>' +
         btn(
           notes ? 'bank' : route,
@@ -816,7 +864,10 @@ function history(q) {
         : '<details><summary>해설 다시 보기</summary><p>' +
           esc(q.why) +
           '</p></details>') +
-      btn('one:' + q.id, '다시 풀기', 'primary') +
+      '<div class="buttons history-tools">' +
+      btn('one:' + q.id, '지금 풀기', 'primary') +
+      (a.history.length || a.retry ? retryButton(q) : '') +
+      '</div>' +
       (q.anchor || q.challenge
         ? btn(
             'one:' + (q.anchor || q.challenge),
@@ -1193,11 +1244,7 @@ function exercise() {
         (canGrade ? btn('ai', 'AI 채점 및 해설', 'primary') : '') +
         btn(
           'submit',
-          cards(q)
-            ? '카드 뒤집기 ↻'
-            : q.opts
-              ? '채점하기'
-              : '직접 비교',
+          cards(q) ? '카드 뒤집기 ↻' : q.opts ? '채점하기' : '직접 비교',
           canGrade ? 'white' : 'primary',
         ) +
         (!cards(q) ? btn('reveal', '모르겠어요', 'white') : '') +
@@ -1247,12 +1294,13 @@ function exercise() {
             btn('grade:부분', cards(q) ? '헷갈림' : '부분 정답', 'white') +
             btn('grade:정답', cards(q) ? '기억했어요' : '정답', 'primary') +
             '</div>'
-          : '<div class="buttons">' +
+          : '<div class="retry-notice" role="status"></div><div class="buttons">' +
             btn(
               'next',
               pos + 1 === queue.length ? '결과 보기 →' : '다음 문제 →',
               'primary',
             ) +
+            retryButton(q) +
             btn('history:' + q.id, '풀이 기록', 'link') +
             '</div>') +
         '</div>') +
@@ -1338,6 +1386,7 @@ function finish() {
         (r) =>
           '<article><div>' +
           play(by[r.id], esc(by[r.id].title)) +
+          retryButton(by[r.id]) +
           '</div>' +
           badge(by[r.id]) +
           btn('history:' + r.id, '기록', 'link') +
@@ -1370,7 +1419,7 @@ function account() {
       btn('qr', '다른 기기용 QR', 'white') +
       btn('copy', '로그인 링크 복사', 'white') +
       '</div><div id="qr"></div>' +
-      '<hr><p class="caption">제출한 답안, 복습 메모와 별표만 동기화해요. 쓰던 답과 이어 풀기 위치는 이 기기에 남아요. 공개 Nostr 릴레이에 암호문을 보내며 공개키와 저장 시각은 보입니다. 장기 보관이 필요하면 백업하세요.</p><div class="buttons">' +
+      '<hr><p class="caption">제출한 답안, 복습 메모, 별표와 다시 풀기 선택을 동기화해요. 쓰던 답과 이어 풀기 위치는 이 기기에 남아요. 공개 Nostr 릴레이에 암호문을 보내며 공개키와 저장 시각은 보입니다. 장기 보관이 필요하면 백업하세요.</p><div class="buttons">' +
       logButton() +
       btn('backup', '암호화 백업', 'link') +
       btn('import', '기록 복원', 'link') +
@@ -1411,8 +1460,8 @@ async function showQR() {
 const logButton = () =>
   btn('studylog', '공부 기록 다운로드 ↓', 'white studylog')
 function exportLog(catalog = deck) {
-  const rows = withReviews(all()).filter(
-    (r) => r.type === 'pin' || r.type === 'attempt',
+  const rows = withReviews(all()).filter((r) =>
+    ['pin', 'attempt', 'retry'].includes(r.type),
   )
   if (!rows.length)
     return toast(
@@ -1532,6 +1581,37 @@ async function handle(act, button) {
   if (a === 'import') return $('#file').click()
   if (a === 'sources')
     return download(await asset('notes'), 'application/pdf', 'SP_출제근거.pdf')
+  if (a === 'selected' || a === 'pending') {
+    const status = a === 'selected' ? '다시 풀어보기' : '복습 필요'
+    if (route !== 'notes') return go('notes', { status })
+    filter.status = status
+    list()
+    return
+  }
+  if (a === 'retry' && q) {
+    const value = !stat(q).retry
+    busy = true
+    try {
+      await save({ type: 'retry', id, value })
+      update()
+      refreshRetryButtons()
+      if (route === 'end') finish()
+      if (['notes', 'bank', 'cards'].includes(route)) list()
+      const message = value
+        ? '오답노트의 ‘다시 풀어보기’에 담았어요.'
+        : stat(q).unresolved
+          ? '선택을 취소했어요. 미해결 문제에는 남아 있어요.'
+          : '다시 풀기를 취소했어요.'
+      const notice = !pop.open && $('#feedback .retry-notice')
+      if (notice) notice.textContent = message
+      else toast(message)
+    } catch {
+      toast('다시 풀기 선택을 저장하지 못했어요.')
+    } finally {
+      busy = false
+    }
+    return
+  }
   if (a === 'pin') {
     await save({ type: 'pin', id, value: !stat(q).saved })
     update()
@@ -1632,6 +1712,7 @@ addEventListener('cloud', () => {
   const n = all().length
   if (n === previousCount) return
   previousCount = n
+  refreshRetryButtons()
   if (route === 'play' && $('.path .star')) {
     $('.path .star').outerHTML = pinButton(queue[pos])
     if (

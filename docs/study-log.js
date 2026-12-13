@@ -44,6 +44,20 @@ function method(r, q) {
   return '채점 방식 미확인'
 }
 
+// Apply in study order, after AI reviews have been folded into their attempts.
+export function retrySelection(rows) {
+  const ids = new Set()
+  for (const r of rows) {
+    if (r?.type === 'retry' && typeof r.value === 'boolean') {
+      if (r.value) ids.add(r.id)
+      else ids.delete(r.id)
+    } else if (r?.type === 'attempt' && r.result === '정답') {
+      ids.delete(r.id)
+    }
+  }
+  return ids
+}
+
 function collect(deck, rows) {
   const items = new Map()
   function item(id) {
@@ -55,10 +69,14 @@ function collect(deck, rows) {
     if (text(q?.id)) item(q.id).q = q
   }
   const stamp = (r) => (Number.isFinite(r?.t) ? r.t : -Infinity)
-  for (const r of [...rows].sort((a, b) => stamp(a) - stamp(b))) {
+  const ordered = [...rows].sort((a, b) => stamp(a) - stamp(b))
+  const retry = retrySelection(ordered)
+  for (const r of ordered) {
     if (!text(r?.id)) continue
     if (r.type === 'pin' && typeof r.value === 'boolean') {
       item(r.id).pinned = r.value
+    } else if (r.type === 'retry' && typeof r.value === 'boolean') {
+      item(r.id).retry = retry.has(r.id)
     } else if (r.type === 'attempt' && results.includes(r.result)) {
       if (r.result !== '해설') item(r.id).attempts.push(r)
     } else continue
@@ -140,9 +158,22 @@ function activity(lines, i) {
       ? '해설만 봄'
       : '사이트 풀이 기록 없음'
   const total = attempts.length > 1 ? '총 ' + attempts.length + '회 / ' : ''
-  lines.push('', total + lastGrade + (i.pinned ? ' / 북마크 중' : ''))
+  lines.push(
+    '',
+    total +
+      lastGrade +
+      (i.pinned ? ' / 북마크 중' : '') +
+      (i.retry ? ' / 다시 풀기 예정' : ''),
+  )
   let count = 0
   for (const r of events) {
+    if (r.type === 'retry') {
+      lines.push(
+        '',
+        time(r.t) + (r.value ? ' / 다시 풀기 추가' : ' / 다시 풀기 취소'),
+      )
+      continue
+    }
     if (r.type === 'pin') {
       lines.push(
         '',
@@ -259,6 +290,7 @@ export function studyLog({
             i.attempts.at(-1).result !== '정답',
         ),
       ),
+    '- 직접 고른 다시 풀기　' + ids(items.filter((i) => i.retry)),
     '- 북마크　' + ids(pins),
     '',
     '## ChatGPT와 복습할 때',

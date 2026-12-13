@@ -193,6 +193,16 @@ async function checkReview(browser, score, fromHistory = false) {
     assert.match(log, /재풀이 0문제, 0회/)
     checkReports(log)
     assert.ok(log.includes('60/100') && log.includes(score + '/100'))
+    if (correct) {
+      await go('bank')
+      await go('history:' + question.id)
+      await page.locator('dialog .retry').click()
+      await page.waitForSelector('dialog .retry[aria-pressed=true]')
+      await go('close')
+      await go('notes')
+      await go('selected')
+      assert.equal(await page.locator('article').count(), 1)
+    }
     assert.equal(requests.length, 2, 'Expected one grade and one review')
     assert.deepEqual(errors, [])
     console.log(

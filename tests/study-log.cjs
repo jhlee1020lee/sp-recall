@@ -188,3 +188,22 @@ test('내용이 없거나 원문을 찾을 수 없을 때 기록을 지어내지
   )
   assert.doesNotMatch(s, /기록 외 내용|110\/100|undefined|NaN/)
 })
+
+test('다시 풀기 선택은 정답과 북마크를 유지하고 다시 맞히거나 취소하면 풀린다', () => {
+  const pick = (t, value) => ({ type: 'retry', id: 'Q1', t, value })
+  const rows = [pin('Q1', 1, true), attempt('Q1', 2, '정답'), pick(3, true)]
+  const chosen = log([question], rows)
+  assert.match(chosen, /직접 풀이 1회 \(정답 1, 부분 정답 0, 오답 0\)/)
+  assert.match(chosen, /직접 고른 다시 풀기　Q1/)
+  assert.match(chosen, /현재 북마크 1개/)
+  for (const r of ['부분', '오답', '해설'])
+    assert.match(
+      log([question], [...rows, attempt('Q1', 4, r)]),
+      /직접 고른 다시 풀기　Q1/,
+    )
+  for (const r of [pick(4, false), attempt('Q1', 4, '정답')]) {
+    const text = log([question], [r, ...rows])
+    assert.match(text, /직접 고른 다시 풀기　없음/)
+    assert.match(text, /현재 북마크 1개/)
+  }
+})

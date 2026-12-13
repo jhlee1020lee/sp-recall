@@ -1807,3 +1807,66 @@ article p {
 .first-grade .grade-report {
   padding: 12px;
 }
+
+.retry, .retry-tabs button {
+  padding: 9px 14px;
+  font-size: 14px;
+  border: 1px solid #c8d4ed;
+  border-radius: 10px;
+  font-weight: 650;
+  background: white;
+  color: #2649aa;
+}
+.retry[aria-pressed='true'], .retry-tabs .active {
+  background: #e8efff;
+  border-color: #99aff4;
+  color: #183290;
+}
+.retry[aria-pressed='true']::before {
+  content: '✓ ';
+}
+.retry:hover, .retry-tabs button:hover {
+  border-color: var(--blue);
+}
+.retry-tabs, .history-tools {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+.rows article .retry {
+  display: inline-block;
+  font-size: 13px;
+  padding: 6px 10px;
+  margin-top: 8px;
+}
+@media (max-width: 520px) {
+  .sheet .feedback .buttons .retry,
+  .retry-tabs button {
+    font-size: 13px;
+    padding: 10px 9px;
+  }
+  .retry-tabs {gap: 6px}
+  .rows article .retry {font-size: 12px; padding: 7px}
+}
+
+.feedback .retry-notice {
+  color: #2649aa;
+  font-size: 14px;
+  min-height: 22px;
+}
+.feedback .retry-notice + .buttons {
+  margin-top: 8px;
+}
+@media (max-width: 520px) {
+  .section.top > .buttons:has(.studylog) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .section.top > .buttons .studylog {
+    grid-column: 1 / -1;
+  }
+  .section.top > .buttons:has(.studylog) button {
+    padding: 10px 6px;
+  }
+}

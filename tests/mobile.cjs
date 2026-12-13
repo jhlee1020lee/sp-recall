@@ -139,7 +139,7 @@ async function auth(p, val) {
 async function settled(p, tag) {
   try {
     await p.evaluate(async () => {
-      window.testStore = await import('./store.js?v=8')
+      window.testStore = await import('./store.js?v=9')
     })
     await p.waitForFunction(
       (t) => {
@@ -259,6 +259,33 @@ async function shot(p, id) {
   await go(desktop, 'notes')
   await desktop.selectOption('#status', { label: '해결' })
   assert.equal(await desktop.locator('article').count(), 1)
+  await go(phone, 'retry:TEST-1')
+  await settled(phone, 'pin,오답,정답,retry')
+  await go(desktop, 'account')
+  await go(desktop, 'sync')
+  await settled(desktop, 'pin,오답,정답,retry')
+  await go(desktop, 'close')
+  await go(desktop, 'home')
+  assert.match(await desktop.innerText('.progress'), /현재 정답 1개/)
+  await go(desktop, 'selected')
+  assert.equal(await desktop.locator('article').count(), 1)
+  assert.equal(await desktop.locator('article .star.on').count(), 1)
+  await go(desktop, 'one:TEST-1')
+  await go(desktop, 'pick:0')
+  await go(desktop, 'submit')
+  await settled(desktop, 'pin,오답,정답,retry,정답')
+  await go(phone, 'account')
+  await go(phone, 'sync')
+  await settled(phone, 'pin,오답,정답,retry,정답')
+  await go(phone, 'close')
+  await go(phone, 'notes')
+  await go(phone, 'selected')
+  assert.equal(await phone.locator('article').count(), 0)
+  await phone.selectOption('#status', { label: '보관함' })
+  assert.equal(await phone.locator('article').count(), 1)
+  console.log(
+    'PASS chosen correct answer synced to desktop and cleared on phone by another correct attempt, star intact',
+  )
   await go(phone, 'home')
   await go(phone, 'account')
   await shot(phone, 'phone-linked')

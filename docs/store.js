@@ -52,7 +52,7 @@ function valid(row) {
     typeof row.id === 'string' &&
     Number.isFinite(row.t) &&
     ((row.type === 'profile' && row.uid === profile) ||
-      (row.type === 'pin' && typeof row.value === 'boolean') ||
+      (['pin', 'retry'].includes(row.type) && typeof row.value === 'boolean') ||
       (row.type === 'review' &&
         typeof row.target === 'string' &&
         /^[a-f0-9-]{36}$/.test(row.target) &&
