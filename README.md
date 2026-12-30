@@ -1,5 +1,7 @@
 # SP Recall
 
+시스템프로그래밍 기말고사를 앞두고 문제를 풀고 틀린 답을 복습할 수 있습니다. 학습 기록은 Markdown 파일로 내려받을 수 있습니다.
+
 [기말 복습 사이트 열기](https://jhlee1020lee.github.io/sp-recall/)
 
 ## 시작하기
